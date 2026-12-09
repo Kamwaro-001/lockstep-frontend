@@ -4,11 +4,14 @@
       "settings": {
         "classFunctions": ["hlm", "cva", "cx"],
         "experimental": {
-          "classRegex": [
-            ["hlm\\(([^)]*)\\)", "[\"'`]([^\"'`]*).*?[\"'`]"]
-          ]
-        }
-      }
-    }
-  }
+          "classRegex": [["hlm\\(([^)]*)\\)", "[\"'`]([^\"'`]*).*?[\"'`]"]],
+        },
+      },
+    },
+  },
+  "languages": {
+    "CSS": {
+      "language_servers": ["tailwindcss-language-server", "..."],
+    },
+  },
 }
