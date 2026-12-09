@@ -1,0 +1,14 @@
+{
+  "lsp": {
+    "tailwindcss-language-server": {
+      "settings": {
+        "classFunctions": ["hlm", "cva", "cx"],
+        "experimental": {
+          "classRegex": [
+            ["hlm\\(([^)]*)\\)", "[\"'`]([^\"'`]*).*?[\"'`]"]
+          ]
+        }
+      }
+    }
+  }
+}

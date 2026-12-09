@@ -1,3 +1,78 @@
 /* You can add global styles to this file, and also import other style files */
 
 @import 'tailwindcss';
+@layer theme, base, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/preflight.css' layer(base);
+@import 'tailwindcss/utilities.css';
+@import '@spartan-ng/brain/hlm-tailwind-preset.css';
+
+@theme {
+  /* Fonts */
+  --font-sans: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Custom Jungle Utility Tokens */
+  --color-jungle-950: #091510;
+  --color-jungle-900: #0f231b;
+  --color-jungle-850: #142e24;
+  --color-jungle-800: #1a3a2e;
+  --color-jungle-700: #244d3d;
+  --color-jungle-600: #2f634f;
+  --color-canopy-500: #147d58;
+  --color-canopy-400: #10b981;
+  --color-mint-300: #6ee7b7;
+  --color-mist-100: #e6f4ee;
+  --color-mist-400: #8fb3a4;
+  --color-mist-600: #557869;
+}
+
+/* Map Spartan NG Semantic Variables to the Jungle Palette */
+:root,
+.dark {
+  color-scheme: dark;
+  --radius: 0.625rem;
+
+  --background: #091510; /* jungle-950 */
+  --foreground: #e6f4ee; /* mist-100 */
+
+  --card: #0f231b; /* jungle-900 */
+  --card-foreground: #e6f4ee;
+
+  --popover: #142e24; /* jungle-850 */
+  --popover-foreground: #e6f4ee;
+
+  --primary: #147d58; /* canopy-500 */
+  --primary-foreground: #e6f4ee;
+
+  --secondary: #1a3a2e; /* jungle-800 */
+  --secondary-foreground: #6ee7b7; /* mint-300 */
+
+  --muted: #142e24; /* jungle-850 */
+  --muted-foreground: #8fb3a4; /* mist-400 */
+
+  --accent: #1a3a2e; /* jungle-800 */
+  --accent-foreground: #6ee7b7;
+
+  --destructive: #7f1d1d;
+  --destructive-foreground: #fca5a5;
+
+  --border: #244d3d; /* jungle-700 */
+  --input: #244d3d; /* jungle-700 */
+  --ring: #10b981; /* canopy-400 */
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--background);
+    color: var(--foreground);
+  }
+
+  /* Enforce tabular alignment for ledger numbers & hashes */
+  .font-mono,
+  [data-money] {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
