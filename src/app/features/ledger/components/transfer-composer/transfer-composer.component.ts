@@ -20,11 +20,12 @@ import { MoneyInputComponent } from '@shared/components/money-input/money-input.
 import { MinorCurrencyPipe } from '@shared/pipes/minor-currency.pipe';
 import { WalletAccount } from '../account-card/account-card.component';
 
-export type DestinationKind = 'account_id' | 'recipient_handle' | 'category_code';
+export type TransferMode = 'p2p' | 'internal' | 'expense' | 'income';
 
 export interface TransferSubmission {
   payload: {
-    source_account_id: string;
+    source_account_id?: string;
+    source_category_code?: string;
     destination_account_id?: string;
     destination_handle?: string;
     destination_category_code?: string;
@@ -61,13 +62,13 @@ export interface TransferSubmission {
           <h2 class="text-base font-semibold text-mist-100">New Double-Entry Transfer</h2>
         </div>
 
-        <!-- Destination Mode Switcher -->
+        <!-- Transfer Mode Switcher -->
         <div class="flex rounded-md border border-jungle-700 bg-jungle-850 p-0.5 text-[11px]">
           <button
             type="button"
-            (click)="setDestinationKind('recipient_handle')"
+            (click)="setMode('p2p')"
             [class]="
-              destinationKind() === 'recipient_handle'
+              mode() === 'p2p'
                 ? 'rounded bg-jungle-800 px-2 py-1 font-medium text-mint-300'
                 : 'px-2 py-1 text-mist-400 hover:text-mist-100'
             "
@@ -76,9 +77,9 @@ export interface TransferSubmission {
           </button>
           <button
             type="button"
-            (click)="setDestinationKind('account_id')"
+            (click)="setMode('internal')"
             [class]="
-              destinationKind() === 'account_id'
+              mode() === 'internal'
                 ? 'rounded bg-jungle-800 px-2 py-1 font-medium text-mint-300'
                 : 'px-2 py-1 text-mist-400 hover:text-mist-100'
             "
@@ -87,14 +88,25 @@ export interface TransferSubmission {
           </button>
           <button
             type="button"
-            (click)="setDestinationKind('category_code')"
+            (click)="setMode('expense')"
             [class]="
-              destinationKind() === 'category_code'
+              mode() === 'expense'
                 ? 'rounded bg-jungle-800 px-2 py-1 font-medium text-mint-300'
                 : 'px-2 py-1 text-mist-400 hover:text-mist-100'
             "
           >
             Expense
+          </button>
+          <button
+            type="button"
+            (click)="setMode('income')"
+            [class]="
+              mode() === 'income'
+                ? 'rounded bg-canopy-500 px-2 py-1 font-semibold text-mist-100'
+                : 'px-2 py-1 text-mist-400 hover:text-mist-100'
+            "
+          >
+            Income
           </button>
         </div>
       </div>
@@ -102,66 +114,114 @@ export interface TransferSubmission {
       <form (ngSubmit)="onSubmit()" class="space-y-4">
         <!-- Source & Destination Row -->
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-          <div hlmField>
-            <label hlmLabel for="source-account" class="text-xs text-mist-100"
-              >Source Account</label
-            >
-            <select
-              id="source-account"
-              name="sourceAccount"
-              [ngModel]="sourceAccountId()"
-              (ngModelChange)="sourceAccountId.set($event)"
-              class="h-9 w-full rounded-md border border-jungle-700 bg-jungle-850 px-3 text-xs text-mist-100 focus:outline-none focus:ring-2 focus:ring-canopy-400"
-            >
-              @for (acc of accounts(); track acc.id) {
-                <option [value]="acc.id">
-                  {{ acc.name }} — {{ acc.balance_minor | minorCurrency: acc.currency }}
-                </option>
-              }
-            </select>
-          </div>
-
-          <div hlmField>
-            <label hlmLabel for="dest-input" class="text-xs text-mist-100">
-              @switch (destinationKind()) {
-                @case ('recipient_handle') {
-                  Destination (@handle)
-                }
-                @case ('account_id') {
-                  Destination Account
-                }
-                @case ('category_code') {
-                  Expense Category
-                }
-              }
-            </label>
-
-            @if (destinationKind() === 'account_id') {
-              <select
-                id="dest-input"
-                name="destAccount"
-                [ngModel]="destinationValue()"
-                (ngModelChange)="destinationValue.set($event)"
-                class="h-9 w-full rounded-md border border-jungle-700 bg-jungle-850 px-3 text-xs text-mist-100 focus:outline-none focus:ring-2 focus:ring-canopy-400"
-              >
-                <option value="" disabled>Select target vault/account</option>
-                @for (acc of destinationAccounts(); track acc.id) {
-                  <option [value]="acc.id">{{ acc.name }} ({{ acc.type }})</option>
-                }
-              </select>
-            } @else {
+          @if (mode() === 'income') {
+            <div hlmField>
+              <label hlmLabel for="income-category" class="text-xs text-mist-100">
+                Source Category Code
+              </label>
               <input
                 hlmInput
-                id="dest-input"
-                name="destValue"
+                id="income-category"
+                name="incomeCategory"
                 type="text"
-                [placeholder]="destinationKind() === 'recipient_handle' ? '@sarah.pay' : 'FOOD'"
-                [ngModel]="destinationValue()"
-                (ngModelChange)="destinationValue.set($event)"
-                class="bg-jungle-850 border-jungle-700 text-xs text-mist-100 placeholder:text-mist-600"
+                placeholder="SALARY"
+                [ngModel]="categoryCode()"
+                (ngModelChange)="categoryCode.set($event.toUpperCase())"
+                class="bg-jungle-850 border-jungle-700 font-mono text-xs text-mist-100 placeholder:text-mist-600"
               />
-            }
-          </div>
+            </div>
+
+            <div hlmField>
+              <label hlmLabel for="income-account" class="text-xs text-mist-100">
+                Destination Account
+              </label>
+              <select
+                id="income-account"
+                name="incomeAccount"
+                [ngModel]="selectedAccountId()"
+                (ngModelChange)="selectedAccountId.set($event)"
+                class="h-9 w-full rounded-md border border-jungle-700 bg-jungle-850 px-3 text-xs text-mist-100 focus:outline-none focus:ring-2 focus:ring-canopy-400"
+              >
+                @for (acc of accounts(); track acc.id) {
+                  <option [value]="acc.id">
+                    {{ acc.name }} ({{ acc.type }}) — {{ acc.balance_minor | minorCurrency: acc.currency }}
+                  </option>
+                }
+              </select>
+            </div>
+          } @else {
+            <div hlmField>
+              <label hlmLabel for="source-account" class="text-xs text-mist-100">
+                Source Account
+              </label>
+              <select
+                id="source-account"
+                name="sourceAccount"
+                [ngModel]="selectedAccountId()"
+                (ngModelChange)="selectedAccountId.set($event)"
+                class="h-9 w-full rounded-md border border-jungle-700 bg-jungle-850 px-3 text-xs text-mist-100 focus:outline-none focus:ring-2 focus:ring-canopy-400"
+              >
+                @for (acc of accounts(); track acc.id) {
+                  <option [value]="acc.id">
+                    {{ acc.name }} — {{ acc.balance_minor | minorCurrency: acc.currency }}
+                  </option>
+                }
+              </select>
+            </div>
+
+            <div hlmField>
+              <label hlmLabel for="dest-input" class="text-xs text-mist-100">
+                @switch (mode()) {
+                  @case ('p2p') {
+                    Recipient (@handle)
+                  }
+                  @case ('internal') {
+                    Destination Account
+                  }
+                  @case ('expense') {
+                    Expense Category Code
+                  }
+                }
+              </label>
+
+              @if (mode() === 'internal') {
+                <select
+                  id="dest-input"
+                  name="destAccount"
+                  [ngModel]="destinationValue()"
+                  (ngModelChange)="destinationValue.set($event)"
+                  class="h-9 w-full rounded-md border border-jungle-700 bg-jungle-850 px-3 text-xs text-mist-100 focus:outline-none focus:ring-2 focus:ring-canopy-400"
+                >
+                  <option value="" disabled>Select target account</option>
+                  @for (acc of destinationAccounts(); track acc.id) {
+                    <option [value]="acc.id">{{ acc.name }} ({{ acc.type }})</option>
+                  }
+                </select>
+              } @else if (mode() === 'expense') {
+                <input
+                  hlmInput
+                  id="dest-input"
+                  name="destCategory"
+                  type="text"
+                  placeholder="FOOD"
+                  [ngModel]="categoryCode()"
+                  (ngModelChange)="categoryCode.set($event.toUpperCase())"
+                  class="bg-jungle-850 border-jungle-700 font-mono text-xs text-mist-100 placeholder:text-mist-600"
+                />
+              } @else {
+                <input
+                  hlmInput
+                  id="dest-input"
+                  name="destHandle"
+                  type="text"
+                  placeholder="@sarah.pay"
+                  [ngModel]="destinationValue()"
+                  (ngModelChange)="destinationValue.set($event)"
+                  class="bg-jungle-850 border-jungle-700 text-xs text-mist-100 placeholder:text-mist-600"
+                />
+              }
+            </div>
+          }
         </div>
 
         <!-- Amount Input -->
@@ -181,7 +241,7 @@ export interface TransferSubmission {
             id="tx-note"
             name="txNote"
             type="text"
-            placeholder="Rent contribution"
+            [placeholder]="mode() === 'income' ? 'December salary' : 'Rent contribution'"
             [ngModel]="note()"
             (ngModelChange)="note.set($event)"
             class="bg-jungle-850 border-jungle-700 text-xs text-mist-100 placeholder:text-mist-600"
@@ -210,11 +270,11 @@ export interface TransferSubmission {
           </p>
           <div class="pt-1 space-y-1 text-[11px]">
             <div class="flex items-center justify-between text-canopy-400">
-              <span>• DEBIT: {{ destinationPreviewLabel() }}</span>
+              <span>• DEBIT: {{ debitLegLabel() }}</span>
               <span>+{{ amountMinor() | minorCurrency: activeCurrency() }}</span>
             </div>
             <div class="flex items-center justify-between text-mist-400">
-              <span>• CREDIT: {{ sourceAccountLabel() }}</span>
+              <span>• CREDIT: {{ creditLegLabel() }}</span>
               <span>-{{ amountMinor() | minorCurrency: activeCurrency() }}</span>
             </div>
           </div>
@@ -263,7 +323,13 @@ export interface TransferSubmission {
           [disabled]="!canSubmit()"
           class="w-full h-10 bg-canopy-500 hover:bg-canopy-400 text-mist-100 font-semibold"
         >
-          {{ submitting() ? 'Committing Double-Entry...' : 'Execute Transfer (PIN Verified)' }}
+          {{
+            submitting()
+              ? 'Committing Double-Entry...'
+              : mode() === 'income'
+                ? 'Record Income (PIN Verified)'
+                : 'Execute Transfer (PIN Verified)'
+          }}
         </button>
       </form>
     </section>
@@ -275,9 +341,10 @@ export class TransferComposerComponent {
 
   readonly submitted = output<TransferSubmission>();
 
-  protected readonly sourceAccountId = signal<string>('');
-  protected readonly destinationKind = signal<DestinationKind>('recipient_handle');
+  protected readonly mode = signal<TransferMode>('p2p');
+  protected readonly selectedAccountId = signal<string>('');
   protected readonly destinationValue = signal<string>('');
+  protected readonly categoryCode = signal<string>('');
   protected readonly amountMinor = signal<number>(0);
   protected readonly note = signal<string>('');
   protected readonly pin = signal<string>('');
@@ -286,52 +353,61 @@ export class TransferComposerComponent {
   constructor() {
     effect(() => {
       const list = this.accounts();
-      if (list.length > 0 && !this.sourceAccountId()) {
+      if (list.length > 0 && !this.selectedAccountId()) {
         const main = list.find((a) => a.type === 'MAIN') ?? list[0];
-        this.sourceAccountId.set(main.id);
+        this.selectedAccountId.set(main.id);
       }
     });
   }
 
-  protected readonly selectedSourceAccount = computed(() =>
-    this.accounts().find((a) => a.id === this.sourceAccountId()),
+  protected readonly selectedAccount = computed(() =>
+    this.accounts().find((a) => a.id === this.selectedAccountId()),
   );
 
   protected readonly activeCurrency = computed<'KES' | 'USD'>(
-    () => this.selectedSourceAccount()?.currency ?? 'KES',
+    () => this.selectedAccount()?.currency ?? 'KES',
   );
 
   protected readonly destinationAccounts = computed(() =>
-    this.accounts().filter((a) => a.id !== this.sourceAccountId()),
+    this.accounts().filter((a) => a.id !== this.selectedAccountId()),
   );
 
-  protected readonly sourceAccountLabel = computed(() => {
-    const acc = this.selectedSourceAccount();
-    return acc ? `${acc.id} (${acc.name})` : 'Source Account';
+  protected readonly debitLegLabel = computed(() => {
+    const account = this.selectedAccount();
+    if (this.mode() === 'income') {
+      return account ? `${account.name} (${account.type})` : 'Destination Account';
+    }
+    if (this.mode() === 'expense') return this.categoryCode().trim() || 'EXPENSE_CATEGORY';
+    if (this.mode() === 'internal') {
+      const target = this.accounts().find((a) => a.id === this.destinationValue());
+      return target ? `${target.name} (${target.type})` : 'Destination Account';
+    }
+    return this.destinationValue().trim() || '@recipient';
   });
 
-  protected readonly destinationPreviewLabel = computed(() => {
-    const val = this.destinationValue().trim();
-    if (!val) return 'Destination Account';
-    if (this.destinationKind() === 'account_id') {
-      const target = this.accounts().find((a) => a.id === val);
-      return target ? `${target.id} (${target.name})` : val;
+  protected readonly creditLegLabel = computed(() => {
+    if (this.mode() === 'income') {
+      return this.categoryCode().trim() || 'INCOME_CATEGORY';
     }
-    return val;
+    const account = this.selectedAccount();
+    return account ? `${account.name} (${account.type})` : 'Source Account';
   });
 
   protected readonly canSubmit = computed(
     () =>
       !this.submitting() &&
-      !!this.sourceAccountId() &&
-      !!this.destinationValue().trim() &&
+      !!this.selectedAccountId() &&
       this.amountMinor() > 0 &&
-      /^[0-9]{4,6}$/.test(this.pin()),
+      /^[0-9]{4,6}$/.test(this.pin()) &&
+      (this.mode() === 'income' || this.mode() === 'expense'
+        ? !!this.categoryCode().trim()
+        : !!this.destinationValue().trim()),
   );
 
-  protected setDestinationKind(kind: DestinationKind): void {
-    this.destinationKind.set(kind);
+  protected setMode(mode: TransferMode): void {
+    this.mode.set(mode);
     this.destinationValue.set('');
+    this.categoryCode.set(mode === 'income' ? 'SALARY' : mode === 'expense' ? 'FOOD' : '');
   }
 
   protected onPinChange(raw: string): void {
@@ -345,23 +421,42 @@ export class TransferComposerComponent {
   protected onSubmit(): void {
     if (!this.canSubmit()) return;
 
-    const rawDest = this.destinationValue().trim();
-    const kind = this.destinationKind();
-    const destinationFields =
-      kind === 'account_id'
-        ? { destination_account_id: rawDest }
-        : kind === 'recipient_handle'
-          ? { destination_handle: rawDest.replace(/^@/, '') }
-          : { destination_category_code: rawDest };
+    const categoryCode = this.categoryCode().trim();
+    const destination = this.destinationValue().trim();
+    const accountId = this.selectedAccountId();
+    const common = {
+      amount_minor: this.amountMinor(),
+      currency: this.activeCurrency(),
+      reference: this.note().trim(),
+    };
+
+    const payload: TransferSubmission['payload'] =
+      this.mode() === 'income'
+        ? {
+            ...common,
+            source_category_code: categoryCode,
+            destination_account_id: accountId,
+          }
+        : this.mode() === 'expense'
+          ? {
+              ...common,
+              source_account_id: accountId,
+              destination_category_code: categoryCode,
+            }
+          : this.mode() === 'internal'
+            ? {
+                ...common,
+                source_account_id: accountId,
+                destination_account_id: destination,
+              }
+            : {
+                ...common,
+                source_account_id: accountId,
+                destination_handle: destination.replace(/^@/, ''),
+              };
 
     this.submitted.emit({
-      payload: {
-        source_account_id: this.sourceAccountId(),
-        ...destinationFields,
-        amount_minor: this.amountMinor(),
-        currency: this.activeCurrency(),
-        reference: this.note().trim(),
-      },
+      payload,
       pin: this.pin(),
       idempotencyKey: this.idempotencyKey(),
     });

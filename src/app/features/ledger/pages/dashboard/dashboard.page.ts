@@ -6,7 +6,7 @@ import {
   inject,
   signal,
 } from '@angular/core';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideLink2, lucideLogOut, lucidePlus, lucideShieldCheck } from '@ng-icons/lucide';
 import { HlmBadgeImports } from '@spartan-ng/helm/badge';
@@ -41,6 +41,7 @@ import { LedgerApiService } from '../../data-access/ledger-api.service';
   standalone: true,
   imports: [
     NgIcon,
+    RouterLink,
     HlmBadgeImports,
     HlmButtonImports,
     NetWorthCardComponent,
@@ -83,6 +84,17 @@ import { LedgerApiService } from '../../data-access/ledger-api.service';
           @if (authStore.handle()) {
             <span class="font-mono text-xs text-mist-400">&#64;{{ authStore.handle() }}</span>
           }
+
+          <a
+            routerLink="/wallet/links"
+            hlmBtn
+            size="sm"
+            variant="outline"
+            class="h-8 border-jungle-700 bg-jungle-850 hover:bg-jungle-800 text-mint-300 text-xs gap-1.5"
+          >
+            <ng-icon name="lucideLink2" class="text-xs" />
+            Payment Links
+          </a>
 
           <button
             hlmBtn
@@ -273,22 +285,32 @@ export class DashboardPage implements OnInit {
   }
 
   loadHistory(accountId: string, offset: number): void {
+    const account = this.accounts().find((item) => item.id === accountId);
+    if (!account) {
+      this.historyItems.set([]);
+      this.historyLoading.set(false);
+      this.bannerError.set('Cannot load ledger history: the selected account was not found.');
+      return;
+    }
+
     this.historyLoading.set(true);
-    this.ledgerApi.getAccountHistory(accountId, offset, this.historyPageSize).subscribe({
-      next: (res) => {
-        this.historyItems.set(res.items ?? []);
-        this.nextOffset.set(
-          res.items?.length === this.historyPageSize ? offset + this.historyPageSize : null,
-        );
-        this.historyLoading.set(false);
-      },
-      error: (err) => {
-        this.historyLoading.set(false);
-        this.bannerError.set(
-          err?.error?.message ?? err?.error?.detail ?? 'Failed to load ledger history.',
-        );
-      },
-    });
+    this.ledgerApi
+      .getAccountHistory(accountId, account.currency, offset, this.historyPageSize)
+      .subscribe({
+        next: (res) => {
+          this.historyItems.set(res.items ?? []);
+          this.nextOffset.set(
+            res.items?.length === this.historyPageSize ? offset + this.historyPageSize : null,
+          );
+          this.historyLoading.set(false);
+        },
+        error: (err) => {
+          this.historyLoading.set(false);
+          this.bannerError.set(
+            err?.error?.message ?? err?.error?.detail ?? 'Failed to load ledger history.',
+          );
+        },
+      });
   }
 
   onSelectAccount(account: WalletAccount): void {
