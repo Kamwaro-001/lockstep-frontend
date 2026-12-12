@@ -1,0 +1,2873 @@
+openapi: 3.1.0
+info:
+  title: Lockstep API
+  version: 1.0.0
+  description: |
+    HTTP API for authentication, accounts, transfers, ledger entries, lending,
+    bill splits, and payment links. Amounts are expressed in minor currency
+    units (for example, 85000 KES is formatted as KES 850.00).
+servers:
+  - url: http://localhost:8080
+    description: Local development server
+tags:
+  - name: Health
+  - name: Authentication
+  - name: Accounts
+  - name: Transfers
+  - name: Lending
+  - name: Tags
+  - name: Budgets
+  - name: Live Events
+  - name: Webhooks
+  - name: Schedules
+  - name: Payment Links
+  - name: Internal Workers
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Check service and dependency health
+      responses:
+        "200":
+          description: Health-check response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+
+  /v1/auth/register:
+    post:
+      tags: [Authentication]
+      summary: Register a user and their first device
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "201":
+          description: User, main account, and device were created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthTokens"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "409":
+          description: Handle, email, or phone is already registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/auth/login:
+    post:
+      tags: [Authentication]
+      summary: Authenticate a user and register or refresh a device binding
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: New access and refresh tokens
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthTokens"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/auth/refresh:
+    post:
+      tags: [Authentication]
+      summary: Rotate a single-use refresh token
+      description: Reuse of a rotated refresh token revokes its token family.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token:
+                  type: string
+      responses:
+        "200":
+          description: Replacement token pair
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthTokens"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/accounts:
+    get:
+      tags: [Accounts]
+      summary: List the authenticated user's accounts
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+      responses:
+        "200":
+          description: User accounts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accounts]
+                properties:
+                  accounts:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Account"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [Accounts]
+      summary: Create a VAULT or EXTERNAL account
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAccountRequest"
+      responses:
+        "201":
+          description: Account created with a zero balance
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          description: Account input is invalid
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /v1/accounts/{account_id}/entries:
+    get:
+      tags: [Accounts]
+      summary: List ledger entries for an account
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+        - name: account_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+            example: "11d33cd0-c967-467d-9382-872928636ba4"
+        - name: limit
+          in: query
+          required: false
+          description: Page size, clamped by the API to 1–100.
+          schema:
+            type: integer
+            default: 20
+            example: 20
+        - name: offset
+          in: query
+          required: false
+          description: Non-negative number of entries to skip.
+          schema:
+            type: integer
+            default: 0
+            example: 0
+      responses:
+        "200":
+          description: Ledger entries in reverse chronological order
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [account_id, entries]
+                properties:
+                  account_id:
+                    type: string
+                    format: uuid
+                  entries:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/LedgerEntry"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The account does not belong to the authenticated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /v1/transfers:
+    post:
+      tags: [Transfers]
+      summary: Post a transfer, income, or expense
+      description: |
+        Supply exactly one source and exactly one destination. Use
+        `source_category_code` for income, with the user's account as the
+        destination. Use `destination_category_code` for an expense, with the
+        user's account as the source. A handle destination resolves to the
+        recipient's MAIN account.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TransferRequest"
+            examples:
+              expense:
+                summary: Record an expense
+                value:
+                  source_account_id: "11d33cd0-c967-467d-9382-872928636ba4"
+                  destination_category_code: FOOD
+                  amount_minor: 85000
+                  currency: KES
+                  reference: Java House lunch
+                  pin: "4829"
+              income:
+                summary: Record income
+                value:
+                  source_category_code: SALARY
+                  destination_account_id: "11d33cd0-c967-467d-9382-872928636ba4"
+                  amount_minor: 15000000
+                  currency: KES
+                  reference: December payout
+                  pin: "4829"
+      responses:
+        "201":
+          description: Transaction posted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransferResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: PIN or account authorization failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Account or recipient was not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: An identical request is currently being processed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: Transfer failed a business rule
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /v1/transfers/{transaction_id}/reverse:
+    post:
+      tags: [Transfers]
+      summary: Reverse an eligible transaction
+      description: |
+        Only the transaction initiator can reverse a posted transaction.
+        Reversals require the user's PIN and fail if the credited account
+        cannot cover the clawback without overdraft.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: transaction_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pin]
+              properties:
+                pin:
+                  type: string
+                reason:
+                  type: string
+                  default: ""
+      responses:
+        "201":
+          description: Transaction reversed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReversalResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: PIN or transaction authorization failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Transaction was not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: An identical request is currently being processed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: Transaction cannot be reversed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /v1/ious:
+    get:
+      tags: [Lending]
+      summary: List IOUs involving the authenticated user
+      description: An authenticated user can see IOUs they own or that name them as the registered counterparty.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [OPEN, PARTIALLY_PAID, SETTLED, WRITTEN_OFF]
+        - name: direction
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [LENT, BORROWED]
+      responses:
+        "200":
+          description: IOUs sorted newest first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IouListResponse"
+              example:
+                items:
+                  - id: "c2c48e76-e6a1-4e8d-a6aa-c875d61d5b31"
+                    owner_user_id: "07bb0f4e-a674-43e4-8c95-253b3553f621"
+                    split_id: null
+                    counterparty_user_id: "87e1ad4a-d0e2-435d-b606-a2e4a0323035"
+                    external_name: null
+                    direction: LENT
+                    status: PARTIALLY_PAID
+                    title: Dinner
+                    notes: null
+                    total_minor: 5000
+                    paid_minor: 2000
+                    remaining_minor: 3000
+                    currency: KES
+                    payment_link_id: null
+                    payment_link: null
+                    due_at: null
+                    settled_at: null
+                    written_off_at: null
+                    created_at: "2026-12-11T12:00:00+00:00"
+                    updated_at: "2026-12-11T12:00:00+00:00"
+        "400":
+          description: Invalid status or direction filter
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LendingEndpointError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [Lending]
+      summary: Create an IOU
+      description: |
+        Provide exactly one of `counterparty_handle` or `external_name`.
+        `amount_minor` is a positive integer in the smallest currency unit.
+        Payment links can only be generated for `LENT` IOUs. If omitted,
+        `generate_payment_link` is false and `currency` defaults to KES.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateIouRequest"
+            examples:
+              registeredCounterparty:
+                summary: Lend to a registered user and create a payment link
+                value:
+                  direction: LENT
+                  counterparty_handle: "@sam"
+                  amount_minor: 125000
+                  currency: KES
+                  title: Shared rent
+                  due_at: "2027-01-15T00:00:00Z"
+                  generate_payment_link: true
+                  destination_account_id: "11d33cd0-c967-467d-9382-872928636ba4"
+              externalCounterparty:
+                summary: Record a loan to someone outside the app
+                value:
+                  direction: BORROWED
+                  external_name: Alex
+                  amount_minor: 25000
+                  currency: KES
+                  notes: Cash borrowed at lunch
+      responses:
+        "201":
+          description: IOU created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Iou"
+              example:
+                id: "c2c48e76-e6a1-4e8d-a6aa-c875d61d5b31"
+                owner_user_id: "07bb0f4e-a674-43e4-8c95-253b3553f621"
+                split_id: null
+                counterparty_user_id: "87e1ad4a-d0e2-435d-b606-a2e4a0323035"
+                external_name: null
+                direction: LENT
+                status: OPEN
+                title: Shared rent
+                notes: null
+                total_minor: 125000
+                paid_minor: 0
+                remaining_minor: 125000
+                currency: KES
+                payment_link_id: "18c231d9-79ea-48bc-8234-5683e23aa474"
+                payment_link:
+                  link_id: "18c231d9-79ea-48bc-8234-5683e23aa474"
+                  code: "Ab12Cd"
+                  short_url: "http://localhost:8080/p/Ab12Cd"
+                  status: ACTIVE
+                  expires_at: "2027-01-15T00:00:00+00:00"
+                  amount_minor: 125000
+                  currency: KES
+                due_at: "2027-01-15T00:00:00+00:00"
+                settled_at: null
+                written_off_at: null
+                created_at: "2026-12-11T12:00:00+00:00"
+                updated_at: "2026-12-11T12:00:00+00:00"
+        "400":
+          description: Invalid IOU fields or missing idempotency key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LendingEndpointError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Destination account is not owned by the caller or has the wrong currency
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LendingEndpointError"
+        "404":
+          description: Counterparty handle or destination account was not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LendingEndpointError"
+        "409":
+          description: Idempotency request is already in progress
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LendingEndpointError"
+        "422":
+          description: Idempotency key was reused with a different payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LendingEndpointError"
+
+  /v1/ious/{id}:
+    get:
+      tags: [Lending]
+      summary: Get an IOU
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: IOU details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Iou"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Caller is not a party to this IOU
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LendingEndpointError"
+        "404":
+          description: IOU was not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LendingEndpointError"
+
+  /v1/ious/{id}/repay:
+    post:
+      tags: [Lending]
+      summary: Record an IOU repayment
+      description: |
+        For `WALLET_TRANSFER`, the borrower initiates payment, supplies
+        `source_account_id`, and sends their transaction PIN in the
+        `X-Transaction-Pin` header. The destination account defaults to the
+        lender's MAIN account. For `EXTERNAL_CASH`, only the IOU owner can
+        record the payment; no wallet transfer is made.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/TransactionPin"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RepayIouRequest"
+            examples:
+              walletTransfer:
+                summary: Repay from a wallet
+                value:
+                  amount_minor: 25000
+                  settlement_mode: WALLET_TRANSFER
+                  source_account_id: "fd2e705f-60a7-4276-8ca1-7f86e7925f7c"
+              externalCash:
+                summary: Record cash paid outside the app
+                value:
+                  amount_minor: 25000
+                  settlement_mode: EXTERNAL_CASH
+                  external_reference: Cash received
+      responses:
+        "200":
+          description: Repayment recorded and IOU balance updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepayIouResponse"
+              example:
+                iou_id: "c2c48e76-e6a1-4e8d-a6aa-c875d61d5b31"
+                total_minor: 50000
+                paid_minor: 25000
+                remaining_minor: 25000
+                currency: KES
+                status: PARTIALLY_PAID
+                repayment:
+                  id: "6c532b86-15b3-4373-a148-f53e85d230d0"
+                  iou_id: "c2c48e76-e6a1-4e8d-a6aa-c875d61d5b31"
+                  recorded_by_user_id: "87e1ad4a-d0e2-435d-b606-a2e4a0323035"
+                  amount_minor: 25000
+                  currency: KES
+                  settlement_mode: WALLET_TRANSFER
+                  ledger_transaction_id: "7b0b4b30-5f30-4b54-a630-7382d943e83c"
+                  external_reference: null
+                  created_at: "2026-12-11T12:00:00+00:00"
+        "400":
+          description: Invalid repayment or missing idempotency key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LendingEndpointError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Caller cannot make this repayment, or PIN/account validation failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LendingEndpointError"
+        "404":
+          description: IOU or destination account was not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LendingEndpointError"
+        "409":
+          description: IOU cannot be repaid or an identical request is in progress
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LendingEndpointError"
+        "422":
+          description: Idempotency key was reused with a different payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LendingEndpointError"
+
+  /v1/ious/{id}/write-off:
+    post:
+      tags: [Lending]
+      summary: Write off an IOU
+      description: Only the IOU owner can write it off. This endpoint takes no request body.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: IOU marked as WRITTEN_OFF
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Iou"
+        "400":
+          description: Missing idempotency key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LendingEndpointError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Only the IOU owner can write it off
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LendingEndpointError"
+        "404":
+          description: IOU was not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LendingEndpointError"
+        "409":
+          description: IOU is already settled or written off
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LendingEndpointError"
+
+  /v1/splits:
+    post:
+      tags: [Lending]
+      summary: Create a bill split and participant IOUs
+      description: |
+        Participant shares must be positive and sum to no more than
+        `total_minor`; any remainder is the creator's share. Provide exactly
+        one of `handle` or `external_name` for each participant. Payment links
+        are generated by default for registered or external participants.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSplitRequest"
+            examples:
+              registeredParticipants:
+                summary: Split a bill between registered users
+                value:
+                  title: Dinner
+                  total_minor: 9000
+                  currency: KES
+                  paid_from_account_id: "11d33cd0-c967-467d-9382-872928636ba4"
+                  due_at: "2027-01-15T00:00:00Z"
+                  generate_payment_links: true
+                  participants:
+                    - handle: "@sam"
+                      share_minor: 3000
+                    - handle: "@lee"
+                      share_minor: 3000
+              externalParticipant:
+                summary: Split with someone not registered in the app
+                value:
+                  title: Taxi
+                  total_minor: 1500
+                  paid_from_account_id: "11d33cd0-c967-467d-9382-872928636ba4"
+                  participants:
+                    - external_name: Alex
+                      share_minor: 500
+      responses:
+        "201":
+          description: Split and participant IOUs created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateSplitResponse"
+              example:
+                split_id: "7746256d-2ff3-484c-9217-488525a91526"
+                title: Dinner
+                total_minor: 9000
+                currency: KES
+                paid_from_account_id: "11d33cd0-c967-467d-9382-872928636ba4"
+                created_at: "2026-12-11T12:00:00+00:00"
+                generated_ious:
+                  - id: "c2c48e76-e6a1-4e8d-a6aa-c875d61d5b31"
+                    owner_user_id: "07bb0f4e-a674-43e4-8c95-253b3553f621"
+                    split_id: "7746256d-2ff3-484c-9217-488525a91526"
+                    counterparty_user_id: "87e1ad4a-d0e2-435d-b606-a2e4a0323035"
+                    external_name: null
+                    direction: LENT
+                    status: OPEN
+                    title: Dinner
+                    notes: null
+                    total_minor: 3000
+                    paid_minor: 0
+                    remaining_minor: 3000
+                    currency: KES
+                    payment_link_id: "18c231d9-79ea-48bc-8234-5683e23aa474"
+                    payment_link:
+                      link_id: "18c231d9-79ea-48bc-8234-5683e23aa474"
+                      code: "Ab12Cd"
+                      short_url: "http://localhost:8080/p/Ab12Cd"
+                      status: ACTIVE
+                      expires_at: "2027-01-15T00:00:00+00:00"
+                      amount_minor: 3000
+                      currency: KES
+                    due_at: "2027-01-15T00:00:00+00:00"
+                    settled_at: null
+                    written_off_at: null
+                    created_at: "2026-12-11T12:00:00+00:00"
+                    updated_at: "2026-12-11T12:00:00+00:00"
+        "400":
+          description: Invalid split fields, participant shares, or missing idempotency key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LendingEndpointError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Paid-from account does not belong to the caller or currency mismatches
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LendingEndpointError"
+        "404":
+          description: A participant handle was not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LendingEndpointError"
+        "409":
+          description: Idempotency request is already in progress
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LendingEndpointError"
+        "422":
+          description: Idempotency key was reused with a different payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LendingEndpointError"
+
+  /v1/links:
+    get:
+      tags: [Payment Links]
+      summary: List the authenticated user's payment links
+      description: |
+        Returns links in reverse chronological order. Active links whose
+        expiration time has passed are marked expired before listing.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+        - name: status
+          in: query
+          required: false
+          description: Filter by payment-link status.
+          schema:
+            type: string
+            enum: [ACTIVE, EXHAUSTED, EXPIRED, REVOKED]
+      responses:
+        "200":
+          description: Payment links created by the authenticated user
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [links]
+                properties:
+                  links:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/PaymentLink"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [Payment Links]
+      summary: Create a payment link
+      description: |
+        The destination account must belong to the authenticated user and be
+        active. Currency is inherited from that account. Omit `amount_minor`
+        for an open-amount link; the payer must then supply the amount.
+        `expires_in_seconds` defaults to 86400 and is limited to 60–31536000.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePaymentLinkRequest"
+            examples:
+              fixedAmount:
+                summary: Create a one-time fixed-amount link
+                value:
+                  destination_account_id: "11d33cd0-c967-467d-9382-872928636ba4"
+                  title: Invoice 1042
+                  amount_minor: 125000
+                  max_uses: 1
+                  expires_in_seconds: 86400
+              openAmount:
+                summary: Create an unlimited open-amount link
+                value:
+                  destination_account_id: "11d33cd0-c967-467d-9382-872928636ba4"
+                  title: General contribution
+                  expires_in_seconds: 604800
+      responses:
+        "201":
+          description: Payment link created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatePaymentLinkResponse"
+        "400":
+          description: Invalid request body or missing idempotency key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkEndpointError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Destination account is not owned by the caller or is inactive
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkError"
+        "500":
+          description: Unexpected payment-link service error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkError"
+
+  /v1/links/{id}:
+    delete:
+      tags: [Payment Links]
+      summary: Revoke a payment link
+      description: Only the creator can revoke an active link. Use its UUID, not its short code.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+            example: "18c231d9-79ea-48bc-8234-5683e23aa474"
+      responses:
+        "200":
+          description: Link revoked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RevokePaymentLinkResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Caller does not own the link
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkError"
+        "404":
+          description: Link was not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkError"
+        "409":
+          description: Link is not active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkError"
+        "500":
+          description: Unexpected payment-link service error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkError"
+
+  /p/{code}:
+    get:
+      tags: [Payment Links]
+      summary: Resolve a short payment link
+      description: |
+        Public endpoint, limited to 30 requests per minute per route and caller.
+        Active links redirect to `CHECKOUT_SPA_BASE_URL/pay/{code}`. Expired,
+        exhausted, and revoked links return 410.
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 11
+            pattern: "^[0-9A-Za-z]{1,11}$"
+      responses:
+        "302":
+          description: Redirect to the checkout SPA
+          headers:
+            Location:
+              description: Checkout URL for this payment link
+              schema:
+                type: string
+                format: uri
+        "404":
+          description: Link was not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkError"
+        "410":
+          description: Link has expired, been exhausted, or been revoked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkError"
+        "429":
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          description: Unexpected payment-link service error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkError"
+
+  /p/{code}/info:
+    get:
+      tags: [Payment Links]
+      summary: Fetch public checkout details for an active payment link
+      description: |
+        Returns only the information needed to hydrate checkout; does not
+        record click telemetry. Responses are not cacheable.
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 11
+            pattern: "^[0-9A-Za-z]{1,11}$"
+      responses:
+        "200":
+          description: Public checkout details
+          headers:
+            Cache-Control:
+              description: Prevents caching of mutable payment-link state.
+              schema:
+                type: string
+                example: "no-store, max-age=0"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicPaymentLinkInfo"
+        "404":
+          description: Link was not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkError"
+        "410":
+          description: Link is no longer active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkError"
+        "429":
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          description: Unexpected payment-link service error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkError"
+
+  /p/{code}/pay:
+    post:
+      tags: [Payment Links]
+      summary: Pay a payment link
+      description: |
+        Requires the payer's transaction PIN and a source account they own.
+        For a fixed-amount link, `amount_minor` may be omitted or must match the
+        link amount. For an open-amount link it is required and must be positive.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 11
+            pattern: "^[0-9A-Za-z]{1,11}$"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayPaymentLinkRequest"
+            examples:
+              fixedAmount:
+                summary: Pay a fixed amount
+                value:
+                  source_account_id: "fd2e705f-60a7-4276-8ca1-7f86e7925f7c"
+                  pin: "4829"
+                  amount_minor: 125000
+              openAmount:
+                summary: Pay an open-amount link
+                value:
+                  source_account_id: "fd2e705f-60a7-4276-8ca1-7f86e7925f7c"
+                  pin: "4829"
+                  amount_minor: 25000
+      responses:
+        "201":
+          description: Payment settled and link usage recorded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayPaymentLinkResponse"
+        "400":
+          description: Invalid request body or missing idempotency key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkEndpointError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Link was not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkError"
+        "409":
+          description: Link is inactive or its maximum uses have been reached
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkError"
+        "500":
+          description: Unexpected payment-link service error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkError"
+
+  /v1/tags:
+    post:
+      tags: [Tags]
+      summary: Create a custom transaction tag
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTagRequest"
+      responses:
+        "201":
+          description: Tag created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Tag"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    get:
+      tags: [Tags]
+      summary: List the caller's custom tags
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+      responses:
+        "200":
+          description: User tags
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Tag"
+
+  /v1/tags/{id}:
+    delete:
+      tags: [Tags]
+      summary: Delete a caller-owned tag
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Tag deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/transfers/{id}/tags:
+    post:
+      tags: [Tags]
+      summary: Attach tags to a transaction
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AttachTagsRequest"
+      responses:
+        "200":
+          description: Attached tags
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransactionTagsResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    get:
+      tags: [Tags]
+      summary: List tags attached to a transaction
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Attached tags
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransactionTagsResponse"
+
+  /v1/transfers/{id}/tags/{tag_id}:
+    delete:
+      tags: [Tags]
+      summary: Detach a tag from a transaction
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: tag_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Tag detached
+
+  /v1/budgets:
+    post:
+      tags: [Budgets]
+      summary: Create a monthly category or tag budget
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateBudgetRequest"
+      responses:
+        "201":
+          description: Budget created with spending progress
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Budget"
+    get:
+      tags: [Budgets]
+      summary: List the caller's budgets
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+        - name: period
+          in: query
+          required: false
+          description: Month in YYYY-MM format
+          schema:
+            type: string
+            pattern: "^\\d{4}-\\d{2}$"
+      responses:
+        "200":
+          description: Budgets
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Budget"
+
+  /v1/budgets/{id}:
+    get:
+      tags: [Budgets]
+      summary: Get a budget and spending progress
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Budget and progress
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Budget"
+    delete:
+      tags: [Budgets]
+      summary: Delete a caller-owned budget
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Budget deleted
+
+  /v1/stream:
+    get:
+      tags: [Live Events]
+      summary: Receive authenticated server-sent events
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+      responses:
+        "200":
+          description: SSE event stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+
+  /v1/webhooks:
+    post:
+      tags: [Webhooks]
+      summary: Register a webhook endpoint
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateWebhookRequest"
+      responses:
+        "201":
+          description: Webhook created, including signing secret
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookEndpoint"
+    get:
+      tags: [Webhooks]
+      summary: List the caller's webhook endpoints
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+      responses:
+        "200":
+          description: Webhooks
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [webhooks]
+                properties:
+                  webhooks:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/WebhookEndpoint"
+
+  /v1/webhooks/{id}:
+    delete:
+      tags: [Webhooks]
+      summary: Delete a webhook endpoint
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Webhook deleted
+
+  /v1/webhooks/{id}/deliveries:
+    get:
+      tags: [Webhooks]
+      summary: List the latest delivery attempts
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Latest 20 delivery records
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deliveries]
+                properties:
+                  deliveries:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/WebhookDelivery"
+
+  /v1/schedules:
+    post:
+      tags: [Schedules]
+      summary: Create a recurring scheduled transfer
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateScheduleRequest"
+      responses:
+        "201":
+          description: Schedule created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScheduledTransfer"
+    get:
+      tags: [Schedules]
+      summary: List the caller's scheduled transfers
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+      responses:
+        "200":
+          description: Scheduled transfers
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [schedules]
+                properties:
+                  schedules:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ScheduledTransfer"
+
+  /v1/schedules/{id}:
+    delete:
+      tags: [Schedules]
+      summary: Cancel an active or paused schedule
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceSignature"
+        - $ref: "#/components/parameters/DeviceTimestamp"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Schedule canceled
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "403":
+          description: Source account unavailable or schedule not owned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /internal/workers/outbox/flush:
+    post:
+      tags: [Internal Workers]
+      summary: Claim and process due outbox events
+      parameters:
+        - $ref: "#/components/parameters/WorkerSecret"
+      responses:
+        "200":
+          description: Flush statistics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OutboxFlushResult"
+
+  /internal/workers/schedules/run:
+    post:
+      tags: [Internal Workers]
+      summary: Claim and run due schedules
+      parameters:
+        - $ref: "#/components/parameters/WorkerSecret"
+      responses:
+        "200":
+          description: Schedule runner statistics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScheduleRunResult"
+
+  /internal/workers/events/consume:
+    post:
+      tags: [Internal Workers]
+      summary: Consume one supplied outbox event
+      parameters:
+        - $ref: "#/components/parameters/WorkerSecret"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OutboxEvent"
+      responses:
+        "200":
+          description: Event consumed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    enum: [consumed]
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    DeviceSignature:
+      name: X-Device-Signature
+      in: header
+      required: true
+      description: Lowercase hex HMAC-SHA256 signature of `METHOD:PATH:TIMESTAMP`.
+      schema:
+        type: string
+        pattern: "^[0-9a-f]{64}$"
+    DeviceTimestamp:
+      name: X-Timestamp
+      in: header
+      required: true
+      description: Timestamp string included in the device signature payload.
+      schema:
+        type: string
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Replays the saved status and JSON response for the same key and request body for 24 hours.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+    TransactionPin:
+      name: X-Transaction-Pin
+      in: header
+      required: false
+      description: Required for WALLET_TRANSFER repayments; omit for EXTERNAL_CASH.
+      schema:
+        type: string
+        writeOnly: true
+    WorkerSecret:
+      name: X-Worker-Secret
+      in: header
+      required: true
+      description: Shared secret for trusted internal worker endpoints.
+      schema:
+        type: string
+  responses:
+    ValidationError:
+      description: Request is missing required fields or has invalid input
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: Authentication or token validation failed
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    InternalError:
+      description: Unexpected server error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+        retry_after_seconds:
+          type: integer
+      required: [error]
+    LinkError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+    LinkEndpointError:
+      oneOf:
+        - $ref: "#/components/schemas/Error"
+        - $ref: "#/components/schemas/LinkError"
+    LendingEndpointError:
+      description: Authentication/idempotency filters return a flat error; lending domain errors return an error object.
+      oneOf:
+        - $ref: "#/components/schemas/Error"
+        - $ref: "#/components/schemas/LinkError"
+    PaymentLink:
+      type: object
+      required:
+        - id
+        - snowflake_id
+        - code
+        - creator_user_id
+        - destination_account_id
+        - title
+        - amount_minor
+        - currency
+        - max_uses
+        - use_count
+        - status
+        - expires_at
+        - revoked_at
+        - created_at
+        - short_url
+      properties:
+        id:
+          type: string
+          format: uuid
+        snowflake_id:
+          type: integer
+          format: int64
+        code:
+          type: string
+          maxLength: 11
+        creator_user_id:
+          type: string
+          format: uuid
+        destination_account_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        amount_minor:
+          type: [integer, "null"]
+          format: int64
+        currency:
+          type: string
+          pattern: "^[A-Z]{3}$"
+        max_uses:
+          type: [integer, "null"]
+        use_count:
+          type: integer
+        status:
+          type: string
+          enum: [ACTIVE, EXHAUSTED, EXPIRED, REVOKED]
+        expires_at:
+          type: string
+          format: date-time
+        revoked_at:
+          type: [string, "null"]
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        short_url:
+          type: string
+          format: uri
+    PublicPaymentLinkInfo:
+      type: object
+      required: [code, title, amount_minor, currency, status, expires_at]
+      properties:
+        code:
+          type: string
+          maxLength: 11
+        title:
+          type: string
+        amount_minor:
+          type: [integer, "null"]
+          format: int64
+        currency:
+          type: string
+          pattern: "^[A-Z]{3}$"
+        status:
+          type: string
+          enum: [ACTIVE]
+        expires_at:
+          type: string
+          format: date-time
+    HealthResponse:
+      type: object
+      required: [service, postgres, redis]
+      properties:
+        service:
+          type: string
+          example: lockstep
+        postgres:
+          type: string
+          description: "up on success; otherwise a database error description."
+        redis:
+          type: string
+          description: "PONG on success; otherwise a Redis error description."
+    RegisterRequest:
+      type: object
+      required: [email, handle, password, pin, device_fp, device_key]
+      properties:
+        email:
+          type: string
+          format: email
+        handle:
+          type: string
+        phone:
+          type: string
+          default: ""
+        password:
+          type: string
+          writeOnly: true
+        pin:
+          type: string
+          writeOnly: true
+        currency:
+          type: string
+          pattern: "^[A-Z]{3}$"
+          default: KES
+        device_fp:
+          type: string
+        device_key:
+          type: string
+          writeOnly: true
+          description: Device key used to create request signatures.
+        device_name:
+          type: string
+          default: Unknown Device
+    LoginRequest:
+      type: object
+      required: [identifier, password, device_fp, device_key]
+      properties:
+        identifier:
+          type: string
+          description: Registered email or handle.
+        password:
+          type: string
+          writeOnly: true
+        device_fp:
+          type: string
+        device_key:
+          type: string
+          writeOnly: true
+        device_name:
+          type: string
+          default: Unknown Device
+    AuthTokens:
+      type: object
+      required: [user_id, device_id, access_token, refresh_token, expires_in]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        main_account_id:
+          type: string
+          format: uuid
+        device_id:
+          type: string
+          format: uuid
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+        expires_in:
+          type: integer
+          description: Access-token lifetime in seconds (currently 3600).
+          example: 3600
+    CreateAccountRequest:
+      type: object
+      required: [name, type]
+      properties:
+        name:
+          type: string
+          maxLength: 64
+        type:
+          type: string
+          enum: [VAULT, EXTERNAL]
+        currency:
+          type: string
+          pattern: "^[A-Z]{3}$"
+          default: KES
+    Account:
+      type: object
+      required: [id, name, type, currency, balance_minor, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        type:
+          type: string
+        currency:
+          type: string
+        balance_minor:
+          type: integer
+          format: int64
+        formatted_balance:
+          type: string
+        status:
+          type: string
+          example: ACTIVE
+    TransferRequest:
+      type: object
+      description: Provide exactly one source field and exactly one destination field.
+      required: [amount_minor, pin]
+      properties:
+        source_account_id:
+          type: string
+          format: uuid
+          description: Use for a transfer or expense from a user-owned account.
+        source_category_code:
+          type: string
+          maxLength: 40
+          description: Income category code, for example SALARY.
+        destination_account_id:
+          type: string
+          format: uuid
+        destination_handle:
+          type: string
+          description: Resolves to the recipient's MAIN account.
+        destination_category_code:
+          type: string
+          maxLength: 40
+          description: Expense category code, for example FOOD.
+        amount_minor:
+          type: integer
+          format: int64
+          minimum: 1
+        currency:
+          type: string
+          pattern: "^[A-Z]{3}$"
+          default: KES
+        reference:
+          type: string
+          default: ""
+        pin:
+          type: string
+          writeOnly: true
+    TransferResponse:
+      type: object
+      required:
+        - transaction_id
+        - status
+        - source_account_id
+        - destination_account_id
+        - amount_minor
+        - formatted_amount
+        - currency
+        - source_balance_after
+        - destination_balance_after
+        - created_at
+      properties:
+        transaction_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          example: POSTED
+        source_account_id:
+          type: string
+          format: uuid
+        destination_account_id:
+          type: string
+          format: uuid
+        amount_minor:
+          type: integer
+          format: int64
+        formatted_amount:
+          type: string
+          example: KES 850.00
+        currency:
+          type: string
+        source_balance_after:
+          type: integer
+          format: int64
+        destination_balance_after:
+          type: integer
+          format: int64
+        created_at:
+          type: string
+          format: date-time
+    CreateIouRequest:
+      type: object
+      description: Provide exactly one of counterparty_handle or external_name.
+      required: [direction, amount_minor]
+      oneOf:
+        - required: [counterparty_handle]
+          not:
+            required: [external_name]
+        - required: [external_name]
+          not:
+            required: [counterparty_handle]
+      properties:
+        direction:
+          type: string
+          enum: [LENT, BORROWED]
+        counterparty_handle:
+          type: string
+          description: Registered user's handle; an optional leading @ is accepted.
+        external_name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        amount_minor:
+          type: integer
+          format: int64
+          minimum: 1
+        currency:
+          type: string
+          pattern: "^[A-Z]{3}$"
+          default: KES
+        title:
+          type: string
+          maxLength: 160
+        notes:
+          type: string
+        due_at:
+          type: string
+          format: date-time
+        generate_payment_link:
+          type: boolean
+          default: false
+          description: Allowed only when direction is LENT.
+        destination_account_id:
+          type: string
+          format: uuid
+          description: Optional owned account for the generated link; otherwise the caller's MAIN account is used.
+    IouListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Iou"
+    Iou:
+      type: object
+      required:
+        - id
+        - owner_user_id
+        - split_id
+        - counterparty_user_id
+        - external_name
+        - direction
+        - status
+        - title
+        - notes
+        - total_minor
+        - paid_minor
+        - remaining_minor
+        - currency
+        - payment_link_id
+        - payment_link
+        - due_at
+        - settled_at
+        - written_off_at
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        owner_user_id:
+          type: string
+          format: uuid
+        split_id:
+          type: [string, "null"]
+          format: uuid
+        counterparty_user_id:
+          type: [string, "null"]
+          format: uuid
+        external_name:
+          type: [string, "null"]
+        direction:
+          type: string
+          enum: [LENT, BORROWED]
+        status:
+          type: string
+          enum: [OPEN, PARTIALLY_PAID, SETTLED, WRITTEN_OFF]
+        title:
+          type: [string, "null"]
+        notes:
+          type: [string, "null"]
+        total_minor:
+          type: integer
+          format: int64
+        paid_minor:
+          type: integer
+          format: int64
+        remaining_minor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+          pattern: "^[A-Z]{3}$"
+        payment_link_id:
+          type: [string, "null"]
+          format: uuid
+        payment_link:
+          oneOf:
+            - $ref: "#/components/schemas/IouPaymentLink"
+            - type: "null"
+        due_at:
+          type: [string, "null"]
+          format: date-time
+        settled_at:
+          type: [string, "null"]
+          format: date-time
+        written_off_at:
+          type: [string, "null"]
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    IouPaymentLink:
+      type: object
+      required: [link_id, code, short_url, status, expires_at, amount_minor, currency]
+      properties:
+        link_id:
+          type: string
+          format: uuid
+        code:
+          type: string
+        short_url:
+          type: string
+          format: uri
+        status:
+          type: string
+          enum: [ACTIVE, EXHAUSTED, EXPIRED, REVOKED]
+        expires_at:
+          type: string
+          format: date-time
+        amount_minor:
+          type: [integer, "null"]
+          format: int64
+        currency:
+          type: string
+          pattern: "^[A-Z]{3}$"
+    RepayIouRequest:
+      type: object
+      required: [amount_minor, settlement_mode]
+      properties:
+        amount_minor:
+          type: integer
+          format: int64
+          minimum: 1
+        settlement_mode:
+          type: string
+          enum: [WALLET_TRANSFER, EXTERNAL_CASH]
+        source_account_id:
+          type: string
+          format: uuid
+          description: Required for WALLET_TRANSFER; must belong to the borrower.
+        destination_account_id:
+          type: string
+          format: uuid
+          description: Optional for WALLET_TRANSFER; defaults to the lender's MAIN account.
+        external_reference:
+          type: string
+          maxLength: 160
+          description: Optional note/reference for EXTERNAL_CASH.
+    RepayIouResponse:
+      type: object
+      required: [iou_id, total_minor, paid_minor, remaining_minor, currency, status, repayment]
+      properties:
+        iou_id:
+          type: string
+          format: uuid
+        total_minor:
+          type: integer
+          format: int64
+        paid_minor:
+          type: integer
+          format: int64
+        remaining_minor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        status:
+          type: string
+          enum: [OPEN, PARTIALLY_PAID, SETTLED, WRITTEN_OFF]
+        repayment:
+          $ref: "#/components/schemas/IouRepayment"
+    IouRepayment:
+      type: object
+      required:
+        - id
+        - iou_id
+        - recorded_by_user_id
+        - amount_minor
+        - currency
+        - settlement_mode
+        - ledger_transaction_id
+        - external_reference
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        iou_id:
+          type: string
+          format: uuid
+        recorded_by_user_id:
+          type: string
+          format: uuid
+        amount_minor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        settlement_mode:
+          type: string
+          enum: [WALLET_TRANSFER, EXTERNAL_CASH]
+        ledger_transaction_id:
+          type: [string, "null"]
+          format: uuid
+        external_reference:
+          type: [string, "null"]
+        created_at:
+          type: string
+          format: date-time
+    CreateSplitRequest:
+      type: object
+      required: [title, total_minor, paid_from_account_id, participants]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 160
+        total_minor:
+          type: integer
+          format: int64
+          minimum: 1
+        currency:
+          type: string
+          pattern: "^[A-Z]{3}$"
+          default: KES
+        paid_from_account_id:
+          type: string
+          format: uuid
+        due_at:
+          type: string
+          format: date-time
+        generate_payment_links:
+          type: boolean
+          default: true
+        participants:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [share_minor]
+            oneOf:
+              - required: [handle]
+                not:
+                  required: [external_name]
+              - required: [external_name]
+                not:
+                  required: [handle]
+            properties:
+              handle:
+                type: string
+                description: Registered user's handle; an optional leading @ is accepted.
+              external_name:
+                type: string
+                minLength: 1
+                maxLength: 120
+              share_minor:
+                type: integer
+                format: int64
+                minimum: 1
+    CreateSplitResponse:
+      type: object
+      required: [split_id, title, total_minor, currency, paid_from_account_id, created_at, generated_ious]
+      properties:
+        split_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        total_minor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        paid_from_account_id:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+        generated_ious:
+          type: array
+          items:
+            $ref: "#/components/schemas/Iou"
+    ReversalResponse:
+      type: object
+      required: [reversal_transaction_id, original_transaction_id, original_status, created_at]
+      properties:
+        reversal_transaction_id:
+          type: string
+          format: uuid
+        original_transaction_id:
+          type: string
+          format: uuid
+        original_status:
+          type: string
+          example: REVERSED
+        created_at:
+          type: string
+          format: date-time
+    CreatePaymentLinkRequest:
+      type: object
+      required: [destination_account_id, title]
+      properties:
+        destination_account_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          minLength: 1
+          maxLength: 120
+        amount_minor:
+          type: [integer, "null"]
+          format: int64
+          minimum: 1
+          description: Omit or set null to create an open-amount link.
+        max_uses:
+          type: [integer, "null"]
+          minimum: 1
+          description: Omit or set null for unlimited uses.
+        expires_in_seconds:
+          type: integer
+          minimum: 60
+          maximum: 31536000
+          default: 86400
+    CreatePaymentLinkResponse:
+      type: object
+      required: [link_id, code, short_url, status, expires_at, currency, amount_minor]
+      properties:
+        link_id:
+          type: string
+          format: uuid
+        code:
+          type: string
+          maxLength: 11
+        short_url:
+          type: string
+          format: uri
+        status:
+          type: string
+          enum: [ACTIVE, EXHAUSTED, EXPIRED, REVOKED]
+        expires_at:
+          type: string
+          format: date-time
+        currency:
+          type: string
+          pattern: "^[A-Z]{3}$"
+        amount_minor:
+          type: [integer, "null"]
+          format: int64
+    RevokePaymentLinkResponse:
+      type: object
+      required: [link_id, status]
+      properties:
+        link_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [REVOKED]
+    PayPaymentLinkRequest:
+      type: object
+      required: [source_account_id, pin]
+      properties:
+        source_account_id:
+          type: string
+          format: uuid
+        pin:
+          type: string
+          writeOnly: true
+        amount_minor:
+          type: [integer, "null"]
+          format: int64
+          minimum: 1
+          description: Required for open-amount links.
+    PayPaymentLinkResponse:
+      type: object
+      required: [transaction_id, link_status, settled_amount_minor, currency, remaining_uses]
+      properties:
+        transaction_id:
+          type: string
+          format: uuid
+        link_status:
+          type: string
+          enum: [ACTIVE, EXHAUSTED, EXPIRED, REVOKED]
+        settled_amount_minor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+          pattern: "^[A-Z]{3}$"
+        remaining_uses:
+          type: [integer, "null"]
+          description: Null when the link has unlimited uses.
+    LedgerEntry:
+      type: object
+      required:
+        - id
+        - transaction_id
+        - direction
+        - amount_minor
+        - balance_after_minor
+        - reference
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        transaction_id:
+          type: string
+          format: uuid
+        direction:
+          type: string
+          enum: [DEBIT, CREDIT]
+        amount_minor:
+          type: integer
+          format: int64
+        balance_after_minor:
+          type: integer
+          format: int64
+        reference:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    Tag:
+      type: object
+      required: [id, user_id, name, color_hex, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        color_hex:
+          type: [string, "null"]
+          pattern: "^#[0-9A-Fa-f]{6}$"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    CreateTagRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        color_hex:
+          type: string
+          pattern: "^#[0-9A-Fa-f]{6}$"
+    AttachTagsRequest:
+      type: object
+      required: [tag_ids]
+      properties:
+        tag_ids:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            format: uuid
+    TransactionTagsResponse:
+      type: object
+      required: [tags]
+      properties:
+        tags:
+          type: array
+          items:
+            $ref: "#/components/schemas/Tag"
+    CreateBudgetRequest:
+      type: object
+      required: [period_month, limit_minor]
+      properties:
+        category_code:
+          type: string
+          description: Required for category budgets.
+        tag_id:
+          type: string
+          format: uuid
+          description: Required for tag budgets.
+        period_month:
+          type: string
+          pattern: "^\\d{4}-\\d{2}$"
+        limit_minor:
+          type: integer
+          format: int64
+          minimum: 1
+        currency:
+          type: string
+          pattern: "^[A-Z]{3}$"
+          default: KES
+        alert_thresholds:
+          type: array
+          default: [80, 100]
+          items:
+            type: integer
+            minimum: 1
+            maximum: 100
+    Budget:
+      type: object
+      required:
+        - id
+        - user_id
+        - category_code
+        - tag_id
+        - tag_name
+        - period_month
+        - limit_minor
+        - spent_minor
+        - remaining_minor
+        - percent_used
+        - currency
+        - alert_thresholds
+        - triggered_alerts
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        category_code:
+          type: [string, "null"]
+        tag_id:
+          type: [string, "null"]
+          format: uuid
+        tag_name:
+          type: [string, "null"]
+        period_month:
+          type: string
+          pattern: "^\\d{4}-\\d{2}$"
+        limit_minor:
+          type: integer
+          format: int64
+        spent_minor:
+          type: integer
+          format: int64
+        remaining_minor:
+          type: integer
+          format: int64
+        percent_used:
+          type: number
+          format: double
+        currency:
+          type: string
+          pattern: "^[A-Z]{3}$"
+        alert_thresholds:
+          type: array
+          items:
+            type: integer
+        triggered_alerts:
+          type: array
+          items:
+            $ref: "#/components/schemas/BudgetAlert"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    BudgetAlert:
+      type: object
+      required:
+        - id
+        - budget_id
+        - threshold_percent
+        - spent_minor_at_trigger
+        - triggered_by_transaction_id
+        - triggered_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        budget_id:
+          type: string
+          format: uuid
+        threshold_percent:
+          type: integer
+        spent_minor_at_trigger:
+          type: integer
+          format: int64
+        triggered_by_transaction_id:
+          type: [string, "null"]
+          format: uuid
+        triggered_at:
+          type: string
+          format: date-time
+    CreateWebhookRequest:
+      type: object
+      required: [target_url, events]
+      properties:
+        target_url:
+          type: string
+          format: uri
+        events:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            enum:
+              - "*"
+              - transfer.settled
+              - transfer.reversed
+              - link.paid
+              - budget.exceeded
+              - iou.settled
+              - transfer.posted
+              - income.posted
+              - expense.posted
+    WebhookEndpoint:
+      type: object
+      required: [id, user_id, target_url, events, is_active, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        target_url:
+          type: string
+          format: uri
+        events:
+          type: array
+          items:
+            type: string
+        is_active:
+          type: boolean
+        signing_secret:
+          type: string
+          pattern: "^whsec_.+"
+          description: Present only in the create response.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    WebhookDelivery:
+      type: object
+      required: [id, webhook_id, event_type, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        webhook_id:
+          type: string
+          format: uuid
+        outbox_event_id:
+          type: [string, "null"]
+          format: uuid
+        event_type:
+          type: string
+        response_status:
+          type: [integer, "null"]
+        response_body:
+          type: [string, "null"]
+          maxLength: 500
+        delivered_at:
+          type: [string, "null"]
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+    CreateScheduleRequest:
+      type: object
+      required: [source_account_id, amount_minor, next_run_at]
+      properties:
+        source_account_id:
+          type: string
+          format: uuid
+        destination_account_id:
+          type: string
+          format: uuid
+        destination_handle:
+          type: string
+        destination_category_code:
+          type: string
+        amount_minor:
+          type: integer
+          format: int64
+          minimum: 1
+        currency:
+          type: string
+          pattern: "^[A-Z]{3}$"
+          default: KES
+        interval_seconds:
+          type: integer
+          minimum: 60
+          default: 86400
+        next_run_at:
+          type: string
+          format: date-time
+        reference:
+          type: string
+        cron_expr:
+          type: string
+    ScheduledTransfer:
+      type: object
+      required:
+        - id
+        - user_id
+        - source_account_id
+        - amount_minor
+        - currency
+        - interval_seconds
+        - status
+        - next_run_at
+        - failure_count
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        source_account_id:
+          type: string
+          format: uuid
+        destination_account_id:
+          type: [string, "null"]
+          format: uuid
+        destination_handle:
+          type: [string, "null"]
+        destination_category_code:
+          type: [string, "null"]
+        amount_minor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        reference:
+          type: [string, "null"]
+        interval_seconds:
+          type: integer
+        cron_expr:
+          type: [string, "null"]
+        status:
+          type: string
+          enum: [ACTIVE, PAUSED, CANCELED]
+        next_run_at:
+          type: string
+          format: date-time
+        last_run_at:
+          type: [string, "null"]
+          format: date-time
+        last_transaction_id:
+          type: [string, "null"]
+          format: uuid
+        failure_count:
+          type: integer
+        last_error:
+          type: [string, "null"]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    OutboxFlushResult:
+      type: object
+      required: [claimed, processed, failed]
+      properties:
+        claimed:
+          type: integer
+        processed:
+          type: integer
+        failed:
+          type: integer
+    ScheduleRunResult:
+      type: object
+      required: [claimed, succeeded, failed]
+      properties:
+        claimed:
+          type: integer
+        succeeded:
+          type: integer
+        failed:
+          type: integer
+    OutboxEvent:
+      type: object
+      required: [id, aggregate_type, aggregate_id, event_type, payload]
+      properties:
+        id:
+          type: string
+        aggregate_type:
+          type: string
+        aggregate_id:
+          type: string
+        event_type:
+          type: string
+        payload:
+          type: object

@@ -3,16 +3,16 @@ import {
   Component,
   OnInit,
   computed,
+  effect,
   inject,
   signal,
 } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { Router } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideLink2, lucideLogOut, lucidePlus, lucideShieldCheck } from '@ng-icons/lucide';
-import { HlmBadgeImports } from '@spartan-ng/helm/badge';
-import { HlmButtonImports } from '@spartan-ng/helm/button';
+import { lucidePlus } from '@ng-icons/lucide';
 import { AuthStore } from '@core/auth/auth.store';
-import { DeviceCryptoService } from '@core/auth/device-crypto.service';
+import { LiveStreamService } from '@core/realtime/live-stream.service';
+import { LiveActivityFeedComponent } from '@features/automation/components/live-activity-feed/live-activity-feed.component';
 import {
   AccountCardComponent,
   WalletAccount,
@@ -35,83 +35,35 @@ import {
   TransferSubmission,
 } from '../../components/transfer-composer/transfer-composer.component';
 import { LedgerApiService } from '../../data-access/ledger-api.service';
+import {
+  BudgetingApiService,
+  TagRecord,
+} from '@app/features/budgeting/data-access/budgeting-api.service';
+import { LockstepLoaderComponent } from '@app/shared/components/lockstep-loader/lockstep-loader.component';
 
 @Component({
   selector: 'app-dashboard-page',
   standalone: true,
   imports: [
     NgIcon,
-    RouterLink,
-    HlmBadgeImports,
-    HlmButtonImports,
     NetWorthCardComponent,
     AccountCardComponent,
     CreateAccountModalComponent,
     TransferComposerComponent,
     LedgerHistoryTableComponent,
     ReverseTxModalComponent,
+    LiveActivityFeedComponent,
   ],
-  providers: [provideIcons({ lucideLink2, lucideShieldCheck, lucidePlus, lucideLogOut })],
+  providers: [
+    provideIcons({
+      lucidePlus,
+    }),
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="min-h-screen bg-jungle-950 text-mist-100 flex flex-col">
-      <!-- Top Shell Header -->
-      <header
-        class="border-b border-jungle-700/70 bg-jungle-900/70 px-6 py-3.5 flex flex-wrap items-center justify-between gap-3"
-      >
-        <div class="flex items-center gap-3">
-          <ng-icon name="lucideLink2" class="text-canopy-400 text-lg" />
-          <span class="font-semibold tracking-wide text-sm">LOCKSTEP WALLET ENGINE</span>
-          <span
-            hlmBadge
-            variant="outline"
-            class="border-jungle-600 bg-jungle-850 text-mint-300 text-xs"
-          >
-            Slice 2 Ledger · Double-Entry Statement
-          </span>
-        </div>
-
-        <div class="flex items-center gap-3">
-          <span
-            hlmBadge
-            variant="outline"
-            class="border-jungle-600 bg-jungle-850 font-mono text-[11px] text-mint-300 gap-1.5"
-          >
-            <ng-icon name="lucideShieldCheck" class="text-canopy-400" />
-            {{ cryptoService.fingerprint() }}
-          </span>
-
-          @if (authStore.handle()) {
-            <span class="font-mono text-xs text-mist-400">&#64;{{ authStore.handle() }}</span>
-          }
-
-          <a
-            routerLink="/wallet/links"
-            hlmBtn
-            size="sm"
-            variant="outline"
-            class="h-8 border-jungle-700 bg-jungle-850 hover:bg-jungle-800 text-mint-300 text-xs gap-1.5"
-          >
-            <ng-icon name="lucideLink2" class="text-xs" />
-            Payment Links
-          </a>
-
-          <button
-            hlmBtn
-            type="button"
-            size="sm"
-            variant="outline"
-            (click)="logout()"
-            class="h-8 border-jungle-700 bg-jungle-850 text-mist-100 hover:bg-jungle-800 text-xs gap-1.5"
-          >
-            <ng-icon name="lucideLogOut" class="text-xs" />
-            Sign Out
-          </button>
-        </div>
-      </header>
-
       <!-- Main Workspace -->
-      <main class="flex-1 max-w-7xl w-full mx-auto p-6 space-y-6">
+      <main class="flex-1 max-w-7xl w-full mx-auto p-4 pb-24 space-y-6 md:p-6 md:pb-6">
         @if (bannerError()) {
           <div
             class="rounded-lg border border-red-800/70 bg-red-950/40 px-4 py-2.5 text-xs text-red-300 flex items-center justify-between"
@@ -175,9 +127,17 @@ import { LedgerApiService } from '../../data-access/ledger-api.service';
           </div>
         </div>
 
+        <app-live-activity-feed/>
+
+        <!-- <div class="py-10 flex justify-center">
+          <app-lockstep-loader [size]="48" label="SYNCING LEDGER?..." />
+        </div> -->
+        <div class="my-6"></div>
+
         <!-- Bottom Full-Width Double-Entry Ledger Table -->
         <app-ledger-history-table
           [items]="historyItems()"
+          [availableTags]="availableTags()"
           [activeAccountName]="activeAccountName()"
           [loading]="historyLoading()"
           [pageNumber]="offsetStack().length + 1"
@@ -207,14 +167,26 @@ import { LedgerApiService } from '../../data-access/ledger-api.service';
 })
 export class DashboardPage implements OnInit {
   private readonly ledgerApi = inject(LedgerApiService);
+  private readonly budgetingApi = inject(BudgetingApiService);
+  private readonly liveStream = inject(LiveStreamService);
   private readonly router = inject(Router);
   protected readonly authStore = inject(AuthStore);
-  protected readonly cryptoService = inject(DeviceCryptoService);
 
   readonly accounts = signal<WalletAccount[]>([]);
   readonly selectedAccountId = signal<string>('');
   readonly historyItems = signal<LedgerHistoryItem[]>([]);
   readonly historyLoading = signal(false);
+  readonly availableTags = signal<TagRecord[]>([]);
+
+  private readonly refreshOnLiveEvent = effect(() => {
+    const event = this.liveStream.latestEvent();
+    if (
+      event &&
+      ['transfer.settled', 'transfer.reversed', 'link.paid', 'iou.settled'].includes(event.event)
+    ) {
+      this.loadAccounts();
+    }
+  });
 
   private readonly historyPageSize = 20;
   readonly currentOffset = signal(0);
@@ -260,6 +232,12 @@ export class DashboardPage implements OnInit {
   });
 
   ngOnInit(): void {
+    this.liveStream.connect();
+    this.budgetingApi.listTags().subscribe({
+      next: (res) => this.availableTags.set(res.items ?? []),
+      error: (err) =>
+        this.bannerError.set(err?.error?.message ?? err?.error?.detail ?? 'Failed to load tags.'),
+    });
     this.loadAccounts();
   }
 

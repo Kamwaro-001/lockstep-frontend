@@ -63,10 +63,28 @@
 }
 
 @layer base {
+  html,
+  body {
+    overscroll-behavior-y: none;
+  }
+
   body {
     font-family: var(--font-sans);
     background-color: var(--background);
     color: var(--foreground);
+  }
+
+  button,
+  a {
+    touch-action: manipulation;
+  }
+
+  @media (max-width: 767px) {
+    input,
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
   }
 
   /* Enforce tabular alignment for ledger numbers & hashes */

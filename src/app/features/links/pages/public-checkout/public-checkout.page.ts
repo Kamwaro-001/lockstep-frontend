@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -27,7 +28,10 @@ import { DeviceCryptoService } from '@core/auth/device-crypto.service';
 import { WalletAccount } from '@features/ledger/components/account-card/account-card.component';
 import { LedgerApiService } from '@features/ledger/data-access/ledger-api.service';
 import { MoneyInputComponent } from '@shared/components/money-input/money-input.component';
-import { StatusBadgeComponent } from '@shared/components/status-badge/status-badge.component';
+import {
+  StatusBadgeComponent,
+  WalletStatus,
+} from '@shared/components/status-badge/status-badge.component';
 import { MinorCurrencyPipe } from '@shared/pipes/minor-currency.pipe';
 import {
   LinksApiService,
@@ -155,8 +159,17 @@ import {
                   <p class="font-mono text-xs text-mint-300 mt-0.5">Code: {{ code() }}</p>
                 </div>
 
-                <app-status-badge status="ACTIVE" />
+                <app-status-badge [status]="linkStatus()" />
               </div>
+
+              @if (errorMessage()) {
+                <p
+                  class="text-xs text-red-400 bg-red-950/40 border border-red-800/60 rounded-md px-3 py-2"
+                  role="alert"
+                >
+                  {{ errorMessage() }}
+                </p>
+              }
 
               @if (!authStore.isAuthenticated()) {
                 <!-- Unauthenticated Prompt -->
@@ -254,14 +267,6 @@ import {
                     <span>idmp_{{ idempotencyKey().slice(0, 8) }}</span>
                   </div>
 
-                  @if (errorMessage()) {
-                    <p
-                      class="text-xs text-red-400 bg-red-950/40 border border-red-800/60 rounded-md px-3 py-2"
-                    >
-                      {{ errorMessage() }}
-                    </p>
-                  }
-
                   <button
                     hlmBtn
                     type="submit"
@@ -290,6 +295,7 @@ export class PublicCheckoutPage implements OnInit {
   readonly code = signal('');
   readonly linkTitle = signal('Payment Link');
   readonly currency = signal<'KES' | 'USD'>('KES');
+  readonly linkStatus = signal<WalletStatus>('ACTIVE');
   readonly fixedAmountMinor = signal<number | null>(null);
   readonly customAmountMinor = signal<number>(0);
 
@@ -298,6 +304,7 @@ export class PublicCheckoutPage implements OnInit {
   readonly pin = signal('');
   readonly idempotencyKey = signal(crypto.randomUUID());
   readonly paying = signal(false);
+  readonly linkInfoLoaded = signal(false);
   readonly errorMessage = signal<string | null>(null);
   readonly receipt = signal<PayLinkResponse | null>(null);
 
@@ -314,6 +321,7 @@ export class PublicCheckoutPage implements OnInit {
   readonly canPay = computed(
     () =>
       !this.paying() &&
+      this.linkInfoLoaded() &&
       !!this.sourceAccountId() &&
       this.payableAmountMinor() > 0 &&
       /^[0-9]{4,6}$/.test(this.pin()),
@@ -333,18 +341,31 @@ export class PublicCheckoutPage implements OnInit {
       this.fixedAmountMinor.set(+rawAmount);
     }
 
+    this.linksApi.getPublicLinkInfo(slug).subscribe({
+      next: (info) => {
+        if (info.title) this.linkTitle.set(info.title);
+        this.currency.set(info.currency);
+        this.fixedAmountMinor.set(info.amount_minor ?? null);
+        if (info.status) this.linkStatus.set(info.status);
+        this.linkInfoLoaded.set(true);
+        this.selectPreferredAccount();
+      },
+      error: (err) => {
+        this.errorMessage.set(
+          this.apiErrorMessage(err) ??
+            (err?.status === 410
+              ? 'This payment link is expired, exhausted, or revoked.'
+              : 'Could not load payment link details.'),
+        );
+      },
+    });
+
     if (this.authStore.isAuthenticated()) {
       this.ledgerApi.getAccounts().subscribe({
         next: (res) => {
           const list = Array.isArray(res) ? res : (res.accounts ?? []);
           this.accounts.set(list);
-          const preferred =
-            list.find((a) => a.type === 'MAIN' && a.currency === this.currency()) ??
-            list.find((a) => a.currency === this.currency()) ??
-            list[0];
-          if (preferred) {
-            this.sourceAccountId.set(preferred.id);
-          }
+          this.selectPreferredAccount();
         },
         error: () => {
           this.errorMessage.set('Could not load your payer accounts.');
@@ -371,8 +392,10 @@ export class PublicCheckoutPage implements OnInit {
     const payload: PayLinkPayload = {
       source_account_id: this.sourceAccountId(),
       pin: this.pin(),
-      amount_minor: this.payableAmountMinor(),
     };
+    if (this.fixedAmountMinor() === null) {
+      payload.amount_minor = this.customAmountMinor();
+    }
 
     this.linksApi.payLink(this.code(), payload, this.idempotencyKey()).subscribe({
       next: (res) => {
@@ -383,12 +406,39 @@ export class PublicCheckoutPage implements OnInit {
       error: (err) => {
         this.paying.set(false);
         this.pin.set('');
+        const apiMessage = this.apiErrorMessage(err);
         this.errorMessage.set(
           err?.status === 410
             ? 'This payment link is expired, exhausted, or revoked.'
-            : (err?.error?.detail ?? 'Payment failed. Verify PIN and balance.'),
+            : err?.status >= 500
+              ? `${apiMessage ?? 'Payment service error.'} Check your transaction history before retrying, especially if your balance changed.`
+              : (apiMessage ?? 'Payment failed. Check your account details and try again.'),
         );
       },
     });
+  }
+
+  private selectPreferredAccount(): void {
+    const list = this.accounts();
+    const preferred =
+      list.find((a) => a.type === 'MAIN' && a.currency === this.currency()) ??
+      list.find((a) => a.currency === this.currency()) ??
+      list[0];
+    if (preferred) this.sourceAccountId.set(preferred.id);
+  }
+
+  private apiErrorMessage(err: unknown): string | null {
+    if (!(err instanceof HttpErrorResponse) || !this.isRecord(err.error)) return null;
+
+    const body = err.error;
+    if (this.isRecord(body['error']) && typeof body['error']['message'] === 'string') {
+      return body['error']['message'];
+    }
+    if (typeof body['message'] === 'string') return body['message'];
+    return typeof body['detail'] === 'string' ? body['detail'] : null;
+  }
+
+  private isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null;
   }
 }

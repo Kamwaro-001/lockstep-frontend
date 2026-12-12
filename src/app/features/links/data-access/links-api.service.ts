@@ -1,6 +1,6 @@
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
-import { Observable, tap } from 'rxjs';
+import { map, Observable, tap } from 'rxjs';
 import { WalletStatus } from '@shared/components/status-badge/status-badge.component';
 import { CreatePaymentLinkPayload } from '../components/create-link-card/create-link-card.component';
 import { PaymentLinkRecord } from '../components/payment-links-list/payment-links-list.component';
@@ -20,6 +20,8 @@ export interface RevokeLinkResponse {
   status: 'REVOKED';
 }
 
+export type ListLinksResponse = PaymentLinkRecord[] | { links: PaymentLinkRecord[] };
+
 export interface PayLinkPayload {
   source_account_id: string;
   pin: string;
@@ -34,12 +36,28 @@ export interface PayLinkResponse {
   remaining_uses: number | null;
 }
 
-const LINKS_STORAGE_KEY = 'lockstep_minted_links';
+export interface PublicLinkInfo {
+  title?: string;
+  status?: WalletStatus;
+  currency: 'KES' | 'USD';
+  amount_minor?: number | null;
+}
 
 @Injectable({ providedIn: 'root' })
 export class LinksApiService {
   private readonly http = inject(HttpClient);
-  readonly mintedLinks = signal<PaymentLinkRecord[]>(this.loadStoredLinks());
+  readonly mintedLinks = signal<PaymentLinkRecord[]>([]);
+
+  getLinks(): Observable<PaymentLinkRecord[]> {
+    return this.http.get<ListLinksResponse>('/v1/links').pipe(
+      map((res) => (Array.isArray(res) ? res : res.links)),
+      tap((links) => this.saveLinks(links)),
+    );
+  }
+
+  getPublicLinkInfo(code: string): Observable<PublicLinkInfo> {
+    return this.http.get<PublicLinkInfo>(`/p/${encodeURIComponent(code)}/info`);
+  }
 
   createLink(
     payload: CreatePaymentLinkPayload,
@@ -93,17 +111,7 @@ export class LinksApiService {
       );
   }
 
-  private loadStoredLinks(): PaymentLinkRecord[] {
-    try {
-      const raw = sessionStorage.getItem(LINKS_STORAGE_KEY);
-      return raw ? (JSON.parse(raw) as PaymentLinkRecord[]) : [];
-    } catch {
-      return [];
-    }
-  }
-
   private saveLinks(links: PaymentLinkRecord[]): void {
     this.mintedLinks.set(links);
-    sessionStorage.setItem(LINKS_STORAGE_KEY, JSON.stringify(links));
   }
 }

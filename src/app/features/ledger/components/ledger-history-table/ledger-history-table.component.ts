@@ -19,6 +19,8 @@ import {
   WalletStatus,
 } from '@shared/components/status-badge/status-badge.component';
 import { MinorCurrencyPipe } from '@shared/pipes/minor-currency.pipe';
+import { TransactionTagsPopoverComponent } from '@app/features/budgeting/components/transaction-tags-popover/transaction-tags-popover.component';
+import { TagRecord } from '@app/features/budgeting/data-access/budgeting-api.service';
 
 export interface LedgerPostingLeg {
   direction: 'DEBIT' | 'CREDIT';
@@ -52,6 +54,7 @@ export interface LedgerHistoryItem {
     HlmBadgeImports,
     StatusBadgeComponent,
     MinorCurrencyPipe,
+    TransactionTagsPopoverComponent,
   ],
   providers: [
     provideIcons({
@@ -208,6 +211,11 @@ export interface LedgerHistoryItem {
 
                 <td class="py-3 px-3.5 text-right whitespace-nowrap">
                   <div class="inline-flex items-center gap-1.5">
+                    <app-transaction-tags-popover
+                      [transactionId]="item.tx_id"
+                      [availableTags]="availableTags()"
+                    />
+
                     @if (item.status === 'SETTLED') {
                       <button
                         hlmBtn
@@ -304,6 +312,8 @@ export class LedgerHistoryTableComponent {
   protected readonly searchQuery = signal('');
   protected readonly statusFilter = signal<'ALL' | WalletStatus>('ALL');
   protected readonly expandedTxId = signal<string | null>(null);
+
+  readonly availableTags = input<TagRecord[]>([]);
 
   protected readonly filteredItems = computed(() => {
     const query = this.searchQuery().trim().toLowerCase();

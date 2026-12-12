@@ -134,7 +134,7 @@ export interface PaymentLinkRecord {
             class="rounded-xl border border-dashed border-jungle-700 py-10 px-4 text-center space-y-1"
           >
             <p class="text-xs font-medium text-mist-300">
-              No payment links minted in this session yet
+              No payment links found
             </p>
             <p class="text-[11px] text-mist-500">
               Generate a fixed or open-amount Base62 link on the left to share or test checkout.
