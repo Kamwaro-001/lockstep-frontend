@@ -10,6 +10,7 @@ import {
 import { HlmBadgeImports } from '@spartan-ng/helm/badge';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
+import { LockstepLoaderComponent } from '@shared/components/lockstep-loader/lockstep-loader.component';
 import { ProgressBarComponent } from '@shared/components/progress-bar/progress-bar.component';
 import { MinorCurrencyPipe } from '@shared/pipes/minor-currency.pipe';
 import { BudgetRecord } from '../../data-access/budgeting-api.service';
@@ -22,6 +23,7 @@ import { BudgetRecord } from '../../data-access/budgeting-api.service';
     HlmCardImports,
     HlmButtonImports,
     HlmBadgeImports,
+    LockstepLoaderComponent,
     ProgressBarComponent,
     MinorCurrencyPipe,
   ],
@@ -68,7 +70,9 @@ import { BudgetRecord } from '../../data-access/budgeting-api.service';
 
       <!-- Budget Cards -->
       @if (loading()) {
-        <div class="py-10 text-center text-xs text-mist-400 font-mono">Loading budgets...</div>
+        <div class="flex justify-center py-10">
+          <app-lockstep-loader label="Loading budgets..." />
+        </div>
       } @else {
         <div class="space-y-3">
           @for (budget of budgets(); track budget.id) {

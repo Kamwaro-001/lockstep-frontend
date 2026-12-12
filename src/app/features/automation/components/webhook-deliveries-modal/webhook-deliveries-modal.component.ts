@@ -5,6 +5,7 @@ import { lucideActivity, lucideX } from '@ng-icons/lucide';
 import { HlmBadgeImports } from '@spartan-ng/helm/badge';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
+import { LockstepLoaderComponent } from '@shared/components/lockstep-loader/lockstep-loader.component';
 import {
   WebhookDeliveryRecord,
   WebhookEndpointRecord,
@@ -13,7 +14,14 @@ import {
 @Component({
   selector: 'app-webhook-deliveries-modal',
   standalone: true,
-  imports: [DatePipe, NgIcon, HlmCardImports, HlmButtonImports, HlmBadgeImports],
+  imports: [
+    DatePipe,
+    NgIcon,
+    HlmCardImports,
+    HlmButtonImports,
+    HlmBadgeImports,
+    LockstepLoaderComponent,
+  ],
   providers: [provideIcons({ lucideActivity, lucideX })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -42,8 +50,8 @@ import {
           </div>
 
           @if (loading()) {
-            <div class="py-10 text-center font-mono text-xs text-mist-400">
-              Loading delivery attempts...
+            <div class="flex justify-center py-10">
+              <app-lockstep-loader label="Loading delivery attempts..." />
             </div>
           } @else {
             <div class="space-y-2.5 max-h-96 overflow-y-auto pr-1">

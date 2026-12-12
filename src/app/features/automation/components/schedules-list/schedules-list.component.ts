@@ -5,6 +5,7 @@ import { lucideAlertTriangle, lucideBan, lucideClock, lucideRepeat } from '@ng-i
 import { HlmBadgeImports } from '@spartan-ng/helm/badge';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
+import { LockstepLoaderComponent } from '@shared/components/lockstep-loader/lockstep-loader.component';
 import { StatusBadgeComponent } from '@shared/components/status-badge/status-badge.component';
 import { MinorCurrencyPipe } from '@shared/pipes/minor-currency.pipe';
 import { ScheduledTransferRecord } from '../../data-access/automation-api.service';
@@ -18,6 +19,7 @@ import { ScheduledTransferRecord } from '../../data-access/automation-api.servic
     HlmCardImports,
     HlmButtonImports,
     HlmBadgeImports,
+    LockstepLoaderComponent,
     StatusBadgeComponent,
     MinorCurrencyPipe,
   ],
@@ -43,7 +45,9 @@ import { ScheduledTransferRecord } from '../../data-access/automation-api.servic
       </div>
 
       @if (loading()) {
-        <div class="py-10 text-center text-xs text-mist-400 font-mono">Loading schedules...</div>
+        <div class="flex justify-center py-10">
+          <app-lockstep-loader label="Loading schedules..." />
+        </div>
       } @else {
         <div class="space-y-3">
           @for (item of schedules(); track item.id) {

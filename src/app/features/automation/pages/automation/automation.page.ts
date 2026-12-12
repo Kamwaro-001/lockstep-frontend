@@ -160,6 +160,7 @@ export class AutomationPage implements OnInit {
       next: (created) => {
         this.creatingSchedule.set(false);
         this.schedules.update((list) => [created, ...list]);
+        this.loadSchedules();
       },
       error: (err) => {
         this.creatingSchedule.set(false);
@@ -178,6 +179,7 @@ export class AutomationPage implements OnInit {
         this.schedules.update((list) =>
           list.map((s) => (s.id === scheduleId ? { ...s, status: 'CANCELED' } : s)),
         );
+        this.loadSchedules();
       },
       error: (err) => {
         this.cancelingScheduleId.set(null);
@@ -197,6 +199,7 @@ export class AutomationPage implements OnInit {
           this.latestWebhookSecret.set(created.signing_secret);
         }
         this.webhooks.update((list) => [created, ...list]);
+        this.loadWebhooks();
       },
       error: (err) => {
         this.creatingWebhook.set(false);
@@ -213,6 +216,7 @@ export class AutomationPage implements OnInit {
       next: () => {
         this.deletingWebhookId.set(null);
         this.webhooks.update((list) => list.filter((w) => w.id !== webhookId));
+        this.loadWebhooks();
       },
       error: (err) => {
         this.deletingWebhookId.set(null);

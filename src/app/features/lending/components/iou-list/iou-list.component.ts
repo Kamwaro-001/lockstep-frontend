@@ -12,6 +12,7 @@ import { HlmBadgeImports } from '@spartan-ng/helm/badge';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { CopyUrlBoxComponent } from '@shared/components/copy-url-box/copy-url-box.component';
+import { LockstepLoaderComponent } from '@shared/components/lockstep-loader/lockstep-loader.component';
 import { ProgressBarComponent } from '@shared/components/progress-bar/progress-bar.component';
 import { StatusBadgeComponent } from '@shared/components/status-badge/status-badge.component';
 import { MinorCurrencyPipe } from '@shared/pipes/minor-currency.pipe';
@@ -67,6 +68,7 @@ export interface IouFilterState {
     HlmButtonImports,
     HlmBadgeImports,
     CopyUrlBoxComponent,
+    LockstepLoaderComponent,
     ProgressBarComponent,
     StatusBadgeComponent,
     MinorCurrencyPipe,
@@ -121,7 +123,9 @@ export interface IouFilterState {
 
       <!-- IOU Items -->
       @if (loading()) {
-        <div class="py-10 text-center text-xs text-mist-400 font-mono">Loading IOUs...</div>
+        <div class="flex justify-center py-10">
+          <app-lockstep-loader label="Loading IOUs..." />
+        </div>
       } @else {
         <div class="space-y-3">
           @for (iou of ious(); track iou.id) {

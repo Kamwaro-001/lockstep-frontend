@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideEye, lucideEyeOff, lucideLink2, lucideShieldCheck } from '@ng-icons/lucide';
 import { HlmBadgeImports } from '@spartan-ng/helm/badge';
@@ -169,6 +169,7 @@ import { AuthApiService } from '../../data-access/auth-api.service';
 })
 export class LoginPage {
   private readonly authApi = inject(AuthApiService);
+  private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   protected readonly cryptoService = inject(DeviceCryptoService);
 
@@ -177,6 +178,12 @@ export class LoginPage {
   readonly showPassword = signal(false);
   readonly loading = signal(false);
   readonly errorMessage = signal<string | null>(null);
+
+  constructor() {
+    if (this.route.snapshot.queryParamMap.get('reason') === 'session-expired') {
+      this.errorMessage.set('Your session expired. Please sign in again.');
+    }
+  }
 
   async onSubmit(): Promise<void> {
     if (!this.identifier() || !this.password()) return;

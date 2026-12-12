@@ -10,6 +10,7 @@ import {
 import { HlmBadgeImports } from '@spartan-ng/helm/badge';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
+import { LockstepLoaderComponent } from '@shared/components/lockstep-loader/lockstep-loader.component';
 import { ProgressBarComponent } from '@shared/components/progress-bar/progress-bar.component';
 import { StatusBadgeComponent } from '@shared/components/status-badge/status-badge.component';
 import { MinorCurrencyPipe } from '@shared/pipes/minor-currency.pipe';
@@ -25,6 +26,7 @@ export type GoalFilterStatus = 'ALL' | GoalStatus;
     HlmCardImports,
     HlmButtonImports,
     HlmBadgeImports,
+    LockstepLoaderComponent,
     ProgressBarComponent,
     StatusBadgeComponent,
     MinorCurrencyPipe,
@@ -64,8 +66,8 @@ export type GoalFilterStatus = 'ALL' | GoalStatus;
       </div>
 
       @if (loading()) {
-        <div class="py-10 text-center text-xs text-mist-400 font-mono">
-          Loading savings goals...
+        <div class="flex justify-center py-10">
+          <app-lockstep-loader label="Loading savings goals..." />
         </div>
       } @else {
         <div class="space-y-3">

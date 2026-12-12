@@ -1,4 +1,6 @@
 import { Injectable, OnDestroy, inject, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import { AuthSessionService } from '@core/auth/auth-session.service';
 import { AuthStore } from '@core/auth/auth.store';
 import { DeviceCryptoService } from '@core/auth/device-crypto.service';
 
@@ -14,6 +16,7 @@ export interface LiveStreamEvent {
 @Injectable({ providedIn: 'root' })
 export class LiveStreamService implements OnDestroy {
   private readonly authStore = inject(AuthStore);
+  private readonly authSession = inject(AuthSessionService);
   private readonly cryptoService = inject(DeviceCryptoService);
 
   readonly connectionState = signal<StreamConnectionState>('DISCONNECTED');
@@ -80,6 +83,21 @@ export class LiveStreamService implements OnDestroy {
         },
         signal: this.abortController.signal,
       });
+
+      if (response.status === 401) {
+        try {
+          await firstValueFrom(this.authSession.refresh());
+        } catch (error) {
+          this.authSession.handleRefreshFailure(error);
+        }
+
+        if (this.authStore.isAuthenticated() && !this.manuallyStopped) {
+          this.scheduleReconnect();
+        } else {
+          this.connectionState.set('DISCONNECTED');
+        }
+        return;
+      }
 
       if (!response.ok || !response.body) {
         throw new Error(`Stream HTTP ${response.status}`);

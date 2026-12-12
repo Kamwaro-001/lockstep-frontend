@@ -14,6 +14,7 @@ import { HlmBadgeImports } from '@spartan-ng/helm/badge';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmInputImports } from '@spartan-ng/helm/input';
+import { LockstepLoaderComponent } from '@shared/components/lockstep-loader/lockstep-loader.component';
 import {
   StatusBadgeComponent,
   WalletStatus,
@@ -52,6 +53,7 @@ export interface LedgerHistoryItem {
     HlmButtonImports,
     HlmInputImports,
     HlmBadgeImports,
+    LockstepLoaderComponent,
     StatusBadgeComponent,
     MinorCurrencyPipe,
     TransactionTagsPopoverComponent,
@@ -283,11 +285,13 @@ export interface LedgerHistoryItem {
             } @empty {
               <tr>
                 <td colspan="8" class="py-10 text-center text-xs text-mist-400">
-                  {{
-                    loading()
-                      ? 'Loading double-entry postings...'
-                      : 'No ledger transactions found for this filter.'
-                  }}
+                  @if (loading()) {
+                    <div class="flex justify-center">
+                      <app-lockstep-loader label="Loading double-entry postings..." />
+                    </div>
+                  } @else {
+                    No ledger transactions found for this filter.
+                  }
                 </td>
               </tr>
             }

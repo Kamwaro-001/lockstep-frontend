@@ -2,13 +2,14 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, signal } f
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucidePlus, lucideTag, lucideX } from '@ng-icons/lucide';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
+import { LockstepLoaderComponent } from '@shared/components/lockstep-loader/lockstep-loader.component';
 import { TagPillComponent } from '@shared/components/tag-pill/tag-pill.component';
 import { BudgetingApiService, TagRecord } from '../../data-access/budgeting-api.service';
 
 @Component({
   selector: 'app-transaction-tags-popover',
   standalone: true,
-  imports: [NgIcon, HlmButtonImports, TagPillComponent],
+  imports: [NgIcon, HlmButtonImports, LockstepLoaderComponent, TagPillComponent],
   providers: [provideIcons({ lucideTag, lucidePlus, lucideX })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -45,7 +46,9 @@ import { BudgetingApiService, TagRecord } from '../../data-access/budgeting-api.
           </div>
 
           @if (loading()) {
-            <p class="text-[11px] font-mono text-mist-400 py-2">Loading tags...</p>
+            <div class="flex justify-center py-2">
+              <app-lockstep-loader [size]="32" label="Loading tags..." />
+            </div>
           } @else {
             <!-- Attached Tags -->
             <div class="flex flex-wrap gap-1.5">

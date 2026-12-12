@@ -42,7 +42,12 @@ export class AuthApiService {
       .post<AuthResponse>(`${this.baseUrl}/login`, payload, { context: this.skipContext })
       .pipe(
         tap((res) =>
-          this.authStore.setSession(res.access_token, res.refresh_token, payload.identifier),
+          this.authStore.setSession(
+            res.access_token,
+            res.refresh_token,
+            payload.identifier,
+            res.expires_in,
+          ),
         ),
       );
   }
@@ -52,7 +57,12 @@ export class AuthApiService {
       .post<AuthResponse>(`${this.baseUrl}/register`, payload, { context: this.skipContext })
       .pipe(
         tap((res) =>
-          this.authStore.setSession(res.access_token, res.refresh_token, payload.handle),
+          this.authStore.setSession(
+            res.access_token,
+            res.refresh_token,
+            payload.handle,
+            res.expires_in,
+          ),
         ),
       );
   }

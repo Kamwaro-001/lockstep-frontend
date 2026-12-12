@@ -191,6 +191,7 @@ export class BudgetingPage implements OnInit {
       next: (created) => {
         this.creatingTag.set(false);
         this.tags.update((list) => [...list, created]);
+        this.loadTags();
       },
       error: (err) => {
         this.creatingTag.set(false);
@@ -208,6 +209,8 @@ export class BudgetingPage implements OnInit {
         this.deletingTagId.set(null);
         this.tags.update((list) => list.filter((t) => t.id !== tagId));
         this.budgets.update((list) => list.filter((b) => b.tag_id !== tagId));
+        this.loadTags();
+        this.loadBudgets();
       },
       error: (err) => {
         this.deletingTagId.set(null);
@@ -226,6 +229,7 @@ export class BudgetingPage implements OnInit {
         if (!this.selectedPeriod() || this.selectedPeriod() === created.period_month) {
           this.budgets.update((list) => [created, ...list]);
         }
+        this.loadBudgets();
       },
       error: (err) => {
         this.creatingBudget.set(false);
@@ -242,6 +246,7 @@ export class BudgetingPage implements OnInit {
       next: () => {
         this.deletingBudgetId.set(null);
         this.budgets.update((list) => list.filter((b) => b.id !== budgetId));
+        this.loadBudgets();
       },
       error: (err) => {
         this.deletingBudgetId.set(null);

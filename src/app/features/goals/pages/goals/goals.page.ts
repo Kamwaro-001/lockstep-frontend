@@ -269,7 +269,8 @@ export class GoalsPage implements OnInit {
         this.transferring.set(false);
         this.transferModalOpen.set(false);
         this.activeGoal.set(null);
-        this.goals.update((list) => list.map((g) => (g.id === updated.id ? updated : g)));
+        this.goals.update((list) => list.map((g) => (g.id === sub.goalId ? updated : g)));
+        this.loadGoals();
         this.loadAccounts();
       },
       error: (err) => {
