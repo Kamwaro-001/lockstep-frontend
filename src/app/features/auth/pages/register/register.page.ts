@@ -67,7 +67,7 @@ import { AuthApiService } from '../../data-access/auth-api.service';
             <div>
               <h1 class="text-2xl font-bold tracking-tight">Create Wallet & Bind Device</h1>
               <p class="text-sm text-mist-400">
-                Initialize cryptographic keys & provision default MAIN wallet
+                Secure this device & set up your primary wallet
               </p>
             </div>
           </div>
@@ -83,7 +83,7 @@ import { AuthApiService } from '../../data-access/auth-api.service';
                     name="email"
                     type="email"
                     required
-                    placeholder="job@kamwaro.dev"
+                    placeholder="user@lockstep.com"
                     [ngModel]="email()"
                     (ngModelChange)="email.set($event)"
                     class="bg-jungle-850 border-jungle-700 text-mist-100"
@@ -98,7 +98,7 @@ import { AuthApiService } from '../../data-access/auth-api.service';
                     name="handle"
                     type="text"
                     required
-                    placeholder="@job.ledger"
+                    placeholder="john.ledger"
                     [ngModel]="handle()"
                     (ngModelChange)="handle.set($event)"
                     class="bg-jungle-850 border-jungle-700 text-mist-100"
@@ -184,7 +184,7 @@ import { AuthApiService } from '../../data-access/auth-api.service';
               >
                 <div class="flex items-center justify-between text-xs">
                   <span class="uppercase tracking-wider text-mist-400 font-medium"
-                    >Web Crypto Device Key</span
+                    >Device Security Key</span
                   >
                   <span
                     hlmBadge

@@ -117,7 +117,7 @@ const INTERVAL_PRESETS = [
             <label hlmLabel for="sched-dest" class="text-xs text-mist-100">
               @switch (mode()) {
                 @case ('p2p') {
-                  Recipient (@handle)
+                  Recipient (handle)
                 }
                 @case ('internal') {
                   Destination Account

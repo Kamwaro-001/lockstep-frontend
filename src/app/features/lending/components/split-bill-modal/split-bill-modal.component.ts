@@ -211,7 +211,7 @@ export interface CreateSplitPayload {
                             : 'flex-1 py-1 text-mist-400'
                         "
                       >
-                        @Handle
+                        Handle
                       </button>
                       <button
                         type="button"

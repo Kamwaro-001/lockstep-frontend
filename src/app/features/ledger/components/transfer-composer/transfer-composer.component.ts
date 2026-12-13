@@ -173,7 +173,7 @@ export interface TransferSubmission {
               <label hlmLabel for="dest-input" class="text-xs text-mist-100">
                 @switch (mode()) {
                   @case ('p2p') {
-                    Recipient (@handle)
+                    Recipient (handle)
                   }
                   @case ('internal') {
                     Destination Account
@@ -214,7 +214,7 @@ export interface TransferSubmission {
                   id="dest-input"
                   name="destHandle"
                   type="text"
-                  placeholder="@sarah.pay"
+                  placeholder="sarah.pay"
                   [ngModel]="destinationValue()"
                   (ngModelChange)="destinationValue.set($event)"
                   class="bg-jungle-850 border-jungle-700 text-xs text-mist-100 placeholder:text-mist-600"

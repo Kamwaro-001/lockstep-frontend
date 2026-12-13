@@ -67,7 +67,7 @@ import { AuthApiService } from '../../data-access/auth-api.service';
             <div>
               <h1 class="text-2xl font-bold tracking-tight">Sign In to Lockstep</h1>
               <p class="text-sm text-mist-400">
-                Authenticate & verify device-bound cryptographic session
+                Sign in and protect your wallet on this browser
               </p>
             </div>
           </div>
@@ -76,7 +76,7 @@ import { AuthApiService } from '../../data-access/auth-api.service';
             <form (ngSubmit)="onSubmit()" class="space-y-4">
               <div hlmField>
                 <label hlmLabel for="identifier" class="text-mist-100"
-                  >Identifier (Email or &#64;handle)</label
+                  >Identifier (Email or handle)</label
                 >
                 <input
                   hlmInput
@@ -84,7 +84,7 @@ import { AuthApiService } from '../../data-access/auth-api.service';
                   name="identifier"
                   type="text"
                   required
-                  placeholder="job@kamwaro.dev or @job.ledger"
+                  placeholder="user@lockstep.com or user.ledger"
                   [ngModel]="identifier()"
                   (ngModelChange)="identifier.set($event)"
                   class="bg-jungle-850 border-jungle-700 text-mist-100 placeholder:text-mist-600"
@@ -149,9 +149,9 @@ import { AuthApiService } from '../../data-access/auth-api.service';
                 hlmBtn
                 type="submit"
                 [disabled]="loading()"
-                class="w-full bg-canopy-500 hover:bg-canopy-400 text-mist-100 font-semibold h-10"
+                class="w-full bg-canopy-500 hover:bg-canopy-400 text-mist-100 font-semibold h-10 cursor-pointer"
               >
-                {{ loading() ? 'Authenticating...' : 'Authenticate & Bind Device' }}
+                {{ loading() ? 'Verifying...' : 'Verify & Sign In' }}
               </button>
             </form>
 

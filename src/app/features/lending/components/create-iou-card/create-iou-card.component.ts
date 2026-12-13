@@ -104,7 +104,7 @@ export interface CreateIouPayload {
           <div class="flex items-center justify-between">
             <label hlmLabel for="iou-counterparty" class="text-xs text-mist-100">
               {{
-                counterpartyType() === 'handle' ? 'Counterparty @Handle' : 'External Person Name'
+                counterpartyType() === 'handle' ? 'Counterparty Handle' : 'External Person Name'
               }}
             </label>
             <div class="flex rounded-md border border-jungle-700 bg-jungle-850 p-0.5 text-[11px]">
@@ -117,7 +117,7 @@ export interface CreateIouPayload {
                     : 'px-2 py-0.5 text-mist-400 hover:text-mist-100'
                 "
               >
-                @Handle
+                Handle
               </button>
               <button
                 type="button"
