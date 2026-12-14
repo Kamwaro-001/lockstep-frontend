@@ -36,6 +36,23 @@ ng build
 
 This will compile your project and store the build artifacts in the `dist/` directory. By default, the production build optimizes your application for performance and speed.
 
+## Deploying to Cloudflare Workers
+
+This app is deployed as a Cloudflare Worker with Static Assets (not Cloudflare Pages). `wrangler.jsonc` points Wrangler at the Angular output in `dist/`, enables SPA route fallback, and routes `/v1/*` and `/p/*` through `worker.js` to the backend.
+
+Set `LOCKSTEP_BACKEND_URL` in the Worker’s production **Settings → Variables and Secrets** to the HTTPS Cloud Run service origin, without a path. `keep_vars` is enabled so Wrangler deployments preserve dashboard-managed variables.
+
+From the project root, build and deploy with Wrangler:
+
+```bash
+npm ci
+npm run build
+npx wrangler login
+npx wrangler deploy
+```
+
+Attach the production hostname to the Worker under **Settings → Domains & Routes**. If the configured backend URL changes, update the Worker variable and deploy the updated Worker.
+
 ## Running unit tests
 
 To execute unit tests with the [Vitest](https://vitest.dev/) test runner, use the following command:
