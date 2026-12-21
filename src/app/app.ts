@@ -127,9 +127,14 @@ const mobileDestinations = [
             <a
               [routerLink]="destination.path"
               [attr.aria-current]="isActive(destination.path) ? 'page' : null"
-              class="flex min-h-12 flex-col items-center justify-center gap-1 px-1 text-[10px] font-medium text-mist-400 transition"
+              class="relative flex min-h-14 flex-col items-center justify-center gap-1 px-1 text-[10px] font-medium transition"
               [class.text-mint-300]="isActive(destination.path)"
+              [class.bg-jungle-800/80]="isActive(destination.path)"
+              [class.text-mist-400]="!isActive(destination.path)"
             >
+              @if (isActive(destination.path)) {
+                <span class="absolute inset-x-3 top-0 h-0.5 rounded-full bg-canopy-400"></span>
+              }
               <ng-icon [name]="destination.icon" class="text-lg" />
               <span>{{ destination.label === 'IOUs & Splits' ? 'IOUs' : destination.label }}</span>
             </a>
@@ -139,8 +144,14 @@ const mobileDestinations = [
             (click)="moreOpen.set(true)"
             [attr.aria-expanded]="moreOpen()"
             aria-haspopup="dialog"
-            class="flex min-h-12 flex-col items-center justify-center gap-1 px-1 text-[10px] font-medium text-mist-400 transition hover:text-mist-100"
+            class="relative flex min-h-14 flex-col items-center justify-center gap-1 px-1 text-[10px] font-medium transition hover:text-mist-100"
+            [class.text-mint-300]="isMoreActive() || moreOpen()"
+            [class.bg-jungle-800/80]="isMoreActive()"
+            [class.text-mist-400]="!isMoreActive() && !moreOpen()"
           >
+            @if (isMoreActive()) {
+              <span class="absolute inset-x-3 top-0 h-0.5 rounded-full bg-canopy-400"></span>
+            }
             <ng-icon name="lucideMoreHorizontal" class="text-lg" />
             <span>More</span>
           </button>
@@ -177,16 +188,26 @@ const mobileDestinations = [
           <nav aria-label="More destinations" class="grid gap-1">
             <a
               routerLink="/wallet/links"
+              [attr.aria-current]="isActive('/wallet/links') ? 'page' : null"
               (click)="moreOpen.set(false)"
-              class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-sm text-mist-100 hover:bg-jungle-800"
+              class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-sm transition hover:bg-jungle-800"
+              [class.bg-jungle-800]="isActive('/wallet/links')"
+              [class.text-mint-300]="isActive('/wallet/links')"
+              [class.font-medium]="isActive('/wallet/links')"
+              [class.text-mist-100]="!isActive('/wallet/links')"
             >
               <ng-icon name="lucideLink2" class="text-canopy-400" />
               Payment Links
             </a>
             <a
               routerLink="/wallet/automation"
+              [attr.aria-current]="isActive('/wallet/automation') ? 'page' : null"
               (click)="moreOpen.set(false)"
-              class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-sm text-mist-100 hover:bg-jungle-800"
+              class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-sm transition hover:bg-jungle-800"
+              [class.bg-jungle-800]="isActive('/wallet/automation')"
+              [class.text-mint-300]="isActive('/wallet/automation')"
+              [class.font-medium]="isActive('/wallet/automation')"
+              [class.text-mist-100]="!isActive('/wallet/automation')"
             >
               <ng-icon name="lucideBot" class="text-canopy-400" />
               Automation &amp; SSE
@@ -234,9 +255,12 @@ export class App {
   }
 
   protected isActive(path: string): boolean {
-    return path === '/wallet'
-      ? this.currentUrl() === path
-      : this.currentUrl().startsWith(path);
+    const cleanUrl = this.currentUrl().split(/[?#]/)[0];
+    return path === '/wallet' ? cleanUrl === path || cleanUrl === '/wallet/' : cleanUrl.startsWith(path);
+  }
+
+  protected isMoreActive(): boolean {
+    return this.isActive('/wallet/links') || this.isActive('/wallet/automation');
   }
 
   protected logout(): void {

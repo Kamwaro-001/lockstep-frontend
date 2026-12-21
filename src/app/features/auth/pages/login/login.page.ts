@@ -32,47 +32,56 @@ import { AuthApiService } from '../../data-access/auth-api.service';
     <div class="min-h-screen bg-jungle-950 text-mist-100 flex flex-col">
       <!-- Top Bar -->
       <header
-        class="border-b border-jungle-700/70 bg-jungle-900/60 px-6 py-3.5 flex items-center justify-between"
+        class="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-jungle-700/70 bg-jungle-900/95 px-4 pb-3 pt-[calc(env(safe-area-inset-top)+0.75rem)] md:bg-jungle-900/60 md:px-6 md:py-3.5"
       >
-        <div class="flex items-center gap-3">
-          <ng-icon name="lucideLink2" class="text-canopy-400 text-lg" />
-          <span class="font-semibold tracking-wide text-sm">LOCKSTEP WALLET ENGINE</span>
-          <span
-            hlmBadge
-            variant="outline"
-            class="border-jungle-600 bg-jungle-850 text-mint-300 text-xs"
-          >
-            Slice 1 Auth · Device Cryptographic Binding
-          </span>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 md:gap-3">
+            <ng-icon name="lucideLink2" class="shrink-0 text-canopy-400 text-lg" />
+            <span class="font-semibold tracking-wide md:hidden">LOCKSTEP</span>
+            <span class="hidden font-semibold tracking-wide text-sm md:inline">
+              LOCKSTEP WALLET ENGINE
+            </span>
+            <span
+              hlmBadge
+              variant="outline"
+              class="hidden border-jungle-600 bg-jungle-850 text-mint-300 text-xs md:inline-flex"
+            >
+              Slice 1 Auth · Device Cryptographic Binding
+            </span>
+          </div>
+          <p class="truncate pl-6 text-xs text-mist-400 md:hidden">Sign In</p>
         </div>
         <span
           hlmBadge
           variant="outline"
-          class="border-jungle-600 bg-jungle-850 text-mint-300 text-xs gap-1.5"
+          class="shrink-0 gap-1.5 border-jungle-600 bg-jungle-850 px-2 py-1 text-[10px] text-mint-300 md:px-2.5 md:text-xs"
         >
-          <span class="h-2 w-2 rounded-full bg-canopy-400"></span>
-          Device status: Ready
+          <span class="h-2 w-2 shrink-0 rounded-full bg-canopy-400"></span>
+          <span class="md:hidden">Ready</span>
+          <span class="hidden md:inline">Device status: Ready</span>
         </span>
       </header>
 
       <!-- Centered Login Card -->
-      <main class="flex-1 flex items-center justify-center p-6">
-        <div class="w-full max-w-md space-y-6">
+      <main
+        class="flex flex-1 items-center justify-center p-4 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] sm:p-6"
+      >
+        <div class="w-full max-w-md space-y-5 sm:space-y-6">
           <div class="flex items-center gap-3.5">
             <div
-              class="h-11 w-11 rounded-xl bg-jungle-850 border border-jungle-700 flex items-center justify-center text-canopy-400"
+              class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-jungle-700 bg-jungle-850 text-canopy-400"
             >
               <ng-icon name="lucideLink2" class="text-xl" />
             </div>
-            <div>
-              <h1 class="text-2xl font-bold tracking-tight">Sign In to Lockstep</h1>
-              <p class="text-sm text-mist-400">
+            <div class="min-w-0">
+              <h1 class="text-xl font-bold tracking-tight sm:text-2xl">Sign In to Lockstep</h1>
+              <p class="text-xs text-mist-400 sm:text-sm">
                 Sign in and protect your wallet on this browser
               </p>
             </div>
           </div>
 
-          <section hlmCard class="bg-jungle-900 border-jungle-700 p-6 space-y-5">
+          <section hlmCard class="bg-jungle-900 border-jungle-700 p-4 sm:p-6 space-y-5">
             <form (ngSubmit)="onSubmit()" class="space-y-4">
               <div hlmField>
                 <label hlmLabel for="identifier" class="text-mist-100"
@@ -83,6 +92,7 @@ import { AuthApiService } from '../../data-access/auth-api.service';
                   id="identifier"
                   name="identifier"
                   type="text"
+                  autocomplete="username"
                   required
                   placeholder="user@lockstep.com or user.ledger"
                   [ngModel]="identifier()"
@@ -98,16 +108,17 @@ import { AuthApiService } from '../../data-access/auth-api.service';
                     hlmInput
                     id="password"
                     name="password"
+                    autocomplete="current-password"
                     [type]="showPassword() ? 'text' : 'password'"
                     required
                     [ngModel]="password()"
                     (ngModelChange)="password.set($event)"
-                    class="bg-jungle-850 border-jungle-700 text-mist-100 pr-10"
+                    class="bg-jungle-850 border-jungle-700 text-mist-100 pr-11"
                   />
                   <button
                     type="button"
                     (click)="showPassword.update((v) => !v)"
-                    class="absolute right-3 top-1/2 -translate-y-1/2 text-mist-400 hover:text-mist-100"
+                    class="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-mist-400 hover:text-mist-100"
                     aria-label="Toggle password visibility"
                   >
                     <ng-icon [name]="showPassword() ? 'lucideEyeOff' : 'lucideEye'" />
@@ -117,23 +128,25 @@ import { AuthApiService } from '../../data-access/auth-api.service';
 
               <!-- Device Binding Status Panel -->
               <div class="rounded-lg border border-jungle-700 bg-jungle-850/90 p-3.5 space-y-2">
-                <div class="flex items-center justify-between text-xs">
+                <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span class="uppercase tracking-wider text-mist-400 font-medium"
                     >Device Binding Status</span
                   >
                   <span
                     hlmBadge
-                    class="bg-jungle-800 text-mint-300 border border-jungle-600 text-[11px]"
+                    class="bg-jungle-800 text-mint-300 border border-jungle-600 text-[10px] sm:text-[11px]"
                   >
                     HMAC-SHA256 BINDING ACTIVE
                   </span>
                 </div>
                 <p class="text-xs text-mist-400">Device Key Fingerprint</p>
                 <div
-                  class="flex items-center justify-between rounded bg-jungle-950/90 border border-jungle-700 px-3 py-2 font-mono text-xs text-mist-100"
+                  class="flex items-center justify-between gap-2 rounded bg-jungle-950/90 border border-jungle-700 px-3 py-2 font-mono text-xs text-mist-100"
                 >
-                  <span>{{ cryptoService.fingerprint() }} (Locked to this machine)</span>
-                  <ng-icon name="lucideShieldCheck" class="text-canopy-400 text-base" />
+                  <span class="min-w-0 truncate">
+                    {{ cryptoService.fingerprint() }} (Locked to this machine)
+                  </span>
+                  <ng-icon name="lucideShieldCheck" class="shrink-0 text-canopy-400 text-base" />
                 </div>
               </div>
 
@@ -149,15 +162,18 @@ import { AuthApiService } from '../../data-access/auth-api.service';
                 hlmBtn
                 type="submit"
                 [disabled]="loading()"
-                class="w-full bg-canopy-500 hover:bg-canopy-400 text-mist-100 font-semibold h-10 cursor-pointer"
+                class="w-full bg-canopy-500 hover:bg-canopy-400 text-mist-100 font-semibold h-11 sm:h-10 cursor-pointer"
               >
                 {{ loading() ? 'Verifying...' : 'Verify & Sign In' }}
               </button>
             </form>
 
-            <div class="pt-2 text-center text-xs text-mist-400">
+            <div class="pt-1 text-center text-xs text-mist-400">
               Don't have an account?
-              <a routerLink="/auth/register" class="text-mint-300 hover:underline font-medium">
+              <a
+                routerLink="/auth/register"
+                class="inline-flex items-center py-1 text-mint-300 hover:underline font-medium"
+              >
                 Create a wallet
               </a>
             </div>
